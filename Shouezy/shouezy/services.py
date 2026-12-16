@@ -12,10 +12,10 @@ from PIL import Image
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload, selectinload
 
-from .config import (BACKUPS, COLORS, DAILY_RENT, DATA, DB_PATH, EXPENSE_CATS, IMAGES, LOCAL_BACKUPS, LOW_STOCK,
-                     PAYMENTS, ROLE_ADMIN, ROLE_EMP, SIZES)
-from .database import (Activity, Expense, Invoice, InvoiceItem, MerchantDebt, MerchantDebtPayment, Product,
-                       ReturnRec, Setting, User, Variant, engine, session_scope)
+from .config import (BACKUPS, COLORS, DATA, DB_PATH, EXPENSE_CATS, IMAGES, LOCAL_BACKUPS, LOW_STOCK, PAYMENTS,
+                     ROLE_ADMIN, ROLE_EMP, SIZES)
+from .database import (Activity, DailyDeduction, Expense, Invoice, InvoiceItem, MerchantDebt, MerchantDebtPayment,
+                       Product, ReturnRec, Setting, User, Variant, engine, session_scope)
 from .security import hash_password, verify_password
 
 
@@ -539,6 +539,49 @@ def rent_reminder(today=None):
     return dict(days_left=(due - today).days, due=due, amount=amount)
 
 
+# -------------------------------------------------------- daily deductions
+def add_daily_deduction(uid, amount, purpose, day=None, note=""):
+    purpose = (purpose or "").strip()
+    if not purpose:
+        raise ServiceError("أدخل غرض الخصم (مثال: إيجار / كهرباء / جمعية)")
+    amount = _num(amount, "المبلغ")
+    if amount <= 0:
+        raise ServiceError("المبلغ يجب أن يكون أكبر من صفر")
+    day = day or date.today()
+    with session_scope() as s:
+        _require_admin(s, uid)
+        s.add(DailyDeduction(date=day, amount=amount, purpose=purpose, note=(note or "").strip(), user_id=uid))
+        _log(s, uid, f"خصم يومي من الربح ({day:%Y-%m-%d}): {amount:,.2f} ج.م لغرض {purpose}")
+
+
+def list_daily_deductions(start=None, end=None):
+    with session_scope() as s:
+        q = s.query(DailyDeduction).options(joinedload(DailyDeduction.user))
+        if start:
+            q = q.filter(DailyDeduction.date >= start)
+        if end:
+            q = q.filter(DailyDeduction.date <= end)
+        rows = q.order_by(DailyDeduction.date.desc(), DailyDeduction.id.desc()).all()
+        return [dict(id=d.id, date=d.date, amount=d.amount, purpose=d.purpose, note=d.note or "",
+                     user=d.user.name if d.user else "-") for d in rows]
+
+
+def delete_daily_deduction(uid, did):
+    with session_scope() as s:
+        _require_admin(s, uid)
+        d = s.get(DailyDeduction, did)
+        _log(s, uid, f"حذف خصم يومي ({d.date:%Y-%m-%d}): {d.amount:,.2f} - {d.purpose}")
+        s.delete(d)
+
+
+def needs_daily_deduction_alert(now=None):
+    now = now or datetime.now()
+    if now.hour < 22:
+        return False
+    with session_scope() as s:
+        return s.query(DailyDeduction).filter(DailyDeduction.date == now.date()).count() == 0
+
+
 # ----------------------------------------------------------------- reports
 def period_report(start, end):
     a, b = datetime.combine(start, time.min), datetime.combine(end, time.max)
@@ -547,6 +590,7 @@ def period_report(start, end):
                 .filter(Invoice.date.between(a, b)).all())
         rets = s.query(ReturnRec).filter(ReturnRec.date.between(a, b)).all()
         exps = s.query(Expense).filter(Expense.date.between(start, end)).all()
+        deds = s.query(DailyDeduction).filter(DailyDeduction.date.between(start, end)).all()
         by_emp, by_cat = {}, {}
         for i in invs:
             r = by_emp.setdefault(i.user.name if i.user else "-", [0, 0.0])
@@ -554,21 +598,17 @@ def period_report(start, end):
             r[1] += i.total
         for e in exps:
             by_cat[e.category] = by_cat.get(e.category, 0) + e.amount
-        days = 0
-        if invs or rets or exps:
-            rs = s.get(Setting, "rent_reset_date")
-            eff_start = max(start, date.fromisoformat(rs.value)) if (rs and rs.value) else start
-            days = max(0, (end - eff_start).days + 1)
-        daily_rent = DAILY_RENT * days
-        if daily_rent > 0:
-            by_cat["إيجار يومي (150/يوم)"] = by_cat.get("إيجار يومي (150/يوم)", 0) + daily_rent
+        for d in deds:
+            key = f"خصم يومي: {d.purpose}"
+            by_cat[key] = by_cat.get(key, 0) + d.amount
+        daily_deductions = sum(d.amount for d in deds)
         sales = sum(i.total for i in invs)
         returns = sum(r.amount for r in rets)
         cogs = round(sum(i.cost for i in invs) - sum(r.amount - r.profit for r in rets), 2)
         gross = sum(i.subtotal - i.discount - i.cost for i in invs) - sum(r.profit for r in rets)
-        expenses = sum(e.amount for e in exps) + daily_rent
+        expenses = sum(e.amount for e in exps) + daily_deductions
         return dict(sales=sales, returns=returns, net_sales=sales - returns, cogs=cogs, gross_profit=gross,
-                    expenses=expenses, daily_rent=daily_rent, net_profit=gross - expenses,
+                    expenses=expenses, daily_deductions=daily_deductions, net_profit=gross - expenses,
                     items_sold=sum(x.qty for i in invs for x in i.items) - sum(r.qty for r in rets),
                     invoices=len(invs), by_emp=sorted(by_emp.items(), key=lambda kv: -kv[1][1]),
                     by_cat=sorted(by_cat.items(), key=lambda kv: -kv[1]))
@@ -765,11 +805,16 @@ def export_excel(path):
         sheet("المصروفات", ["التصنيف", "المبلغ", "التاريخ", "ملاحظة", "الموظف"],
               [(e.category, e.amount, e.date.strftime("%Y-%m-%d"), e.note, e.user.name if e.user else "-")
                for e in exps])
+        deds = s.query(DailyDeduction).options(joinedload(DailyDeduction.user)).order_by(DailyDeduction.date).all()
+        sheet("الخصومات اليومية", ["التاريخ", "المبلغ المخصوم", "الغرض", "ملاحظة", "المدير"],
+              [(d.date.strftime("%Y-%m-%d"), d.amount, d.purpose, d.note or "", d.user.name if d.user else "-")
+               for d in deds])
         mdebts = s.query(MerchantDebt).options(joinedload(MerchantDebt.user)).order_by(MerchantDebt.date).all()
         sheet("ديون التجار", ["التاجر", "إجمالي الدين", "المدفوع", "المتبقي", "التاريخ", "ملاحظة", "المسؤول"],
               [(d.merchant_name, d.total_debt, d.paid_amount, max(0.0, round(d.total_debt - d.paid_amount, 2)),
                 d.date.strftime("%Y-%m-%d"), d.note or "", d.user.name if d.user else "-") for d in mdebts])
-    first_day = min([i.date.date() for i in invs] + [e.date for e in exps], default=date.today())
+    first_day = min([i.date.date() for i in invs] + [e.date for e in exps] + [d.date for d in deds],
+                    default=date.today())
     rep = period_report(first_day, date.today())
     debts = debts_summary()
     sheet("ملخص التقارير", ["البند", "القيمة"],
@@ -828,7 +873,8 @@ def reset_all_data(uid):
         backup_db(BACKUPS / f"before_reset_{datetime.now():%Y%m%d_%H%M%S}.db")
     with session_scope() as s:
         _require_admin(s, uid)
-        for model in (ReturnRec, InvoiceItem, Invoice, Variant, Product, Expense, MerchantDebtPayment, MerchantDebt, Activity):
+        for model in (ReturnRec, InvoiceItem, Invoice, Variant, Product, DailyDeduction, Expense,
+                      MerchantDebtPayment, MerchantDebt, Activity):
             s.query(model).delete(synchronize_session=False)
         s.query(Setting).filter(Setting.key.in_(("rent_day", "rent_amount"))).delete(synchronize_session=False)
         _log(s, uid, "مسح جميع بيانات التجربة (مع حفظ نسخة احتياطية تلقائية)")

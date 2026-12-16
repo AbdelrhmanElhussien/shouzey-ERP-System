@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFrame, QGridLayout, Q
 
 from .. import services
 from ..config import COLOR_HEX, COLORS, LOW_STOCK, PAYMENTS, ROLE_ADMIN, SIZES
-from .dialogs import InvoiceDialog, ProductDialog, StockDialog
+from .dialogs import DailyDeductionDialog, InvoiceDialog, ProductDialog, StockDialog
 from .widgets import (Card, StatCard, ask, bind, btn, fill, info, make_table, money, muted, pixmap_for, safe,
                       selected_id, title_label)
 
@@ -34,11 +34,26 @@ class Dashboard(QWidget):
         lay = page_layout(self, "لوحة التحكم")
         if self.admin:
             hbar = QHBoxLayout()
+            ded_btn = btn("💸 تسجيل الخصم اليومي من الربح", "flat2")
+            bind(ded_btn, self.open_daily_deduction)
+            hbar.addWidget(ded_btn)
             hbar.addStretch()
             reset_btn = btn("🗑️ مسح كل البيانات للتجربة", "danger")
             bind(reset_btn, self.reset_data)
             hbar.addWidget(reset_btn)
             lay.addLayout(hbar)
+        self.ded_banner = QFrame()
+        self.ded_banner.setStyleSheet("background:#FFF4E5;border:1px solid #FFD599;border-radius:12px;")
+        dlay = QHBoxLayout(self.ded_banner)
+        dlay.setContentsMargins(14, 10, 14, 10)
+        dlbl = QLabel("🕙 الساعة 10 مساءً أو بعدها: يرجى إدخال الخصم اليومي من الربح (إيجار / كهرباء / جمعية ...)")
+        dlbl.setStyleSheet("color:#B25E09;font-weight:bold;")
+        dbtn = btn("💸 إدخال الخصم الآن")
+        bind(dbtn, self.open_daily_deduction)
+        dlay.addWidget(dlbl, 1)
+        dlay.addWidget(dbtn)
+        self.ded_banner.setVisible(False)
+        lay.addWidget(self.ded_banner)
         self.rent_banner = QLabel()
         self.rent_banner.setVisible(False)
         lay.addWidget(self.rent_banner)
@@ -84,6 +99,10 @@ class Dashboard(QWidget):
             l2.addWidget(self.emp)
             bottom.addWidget(c2, 2)
         lay.addLayout(bottom, 1)
+        if self.admin:
+            self._alert_timer = QTimer(self)
+            self._alert_timer.timeout.connect(self.check_daily_alert)
+            self._alert_timer.start(60_000)
 
     @safe
     def refresh(self):
@@ -116,6 +135,14 @@ class Dashboard(QWidget):
             self.rent_banner.setVisible(True)
         else:
             self.rent_banner.setVisible(False)
+        self.check_daily_alert()
+
+    def check_daily_alert(self):
+        self.ded_banner.setVisible(self.admin and services.needs_daily_deduction_alert())
+
+    def open_daily_deduction(self):
+        if DailyDeductionDialog(self.user, self).exec():
+            self.refresh()
 
     @safe
     def reset_data(self):
