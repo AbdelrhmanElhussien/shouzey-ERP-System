@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDoubleSpinBo
 
 from .. import services
 from ..config import BACKUPS, EXPENSE_CATS, LOCAL_BACKUPS, ROLE_ADMIN, ROLE_LABELS
-from .dialogs import InvoiceDialog, MerchantDebtsDialog, UserDialog
+from .dialogs import DailyDeductionDialog, InvoiceDialog, MerchantDebtsDialog, UserDialog
 from .pages_a import page_layout
 from .widgets import (Card, StatCard, ask, ask_qty, bind, btn, dtstr, fill, info, make_table, money, muted, safe,
                       selected_id)
@@ -196,7 +196,9 @@ class ExpensesPage(QWidget):
         rrow.addWidget(self.rent_amt)
         rrow.addWidget(save_rent)
         rrow.addStretch()
-        rrow.addWidget(muted("خصم الإيجار اليومي التلقائي: 150 ج.م/يوم"))
+        add_ded = btn("💸 إضافة خصم يومي من الربح")
+        bind(add_ded, self.add_daily_deduction)
+        rrow.addWidget(add_ded)
         lay.addWidget(rent_card)
         fbar = QHBoxLayout()
         self.period = QComboBox()
@@ -220,6 +222,18 @@ class ExpensesPage(QWidget):
         foot.addWidget(self.total, 1)
         foot.addWidget(rm)
         lay.addLayout(foot)
+
+        lay.addWidget(QLabel("<b>💸 سجل الخصومات اليومية من الربح (إيجار / كهرباء / جمعية ...)</b>"))
+        self.ded_table = make_table(["التاريخ", "المبلغ المخصوم", "الغرض", "ملاحظة", "المدير"])
+        lay.addWidget(self.ded_table, 1)
+        dfoot = QHBoxLayout()
+        self.ded_total = QLabel()
+        self.ded_total.setStyleSheet("font-weight:bold;font-size:15px;color:#FF2E63;")
+        drm = btn("حذف الخصم المحدد", "danger")
+        bind(drm, self.delete_deduction)
+        dfoot.addWidget(self.ded_total, 1)
+        dfoot.addWidget(drm)
+        lay.addLayout(dfoot)
 
     @safe
     def refresh(self):
@@ -245,6 +259,22 @@ class ExpensesPage(QWidget):
         fill(self.table, [(e["category"], money(e["amount"]), e["date"].strftime("%Y-%m-%d"), e["note"], e["user"])
                           for e in ex], [e["id"] for e in ex])
         self.total.setText(f"إجمالي المصروفات: {money(sum(e['amount'] for e in ex))}")
+        deds = services.list_daily_deductions(start=start, end=today if start else None)
+        fill(self.ded_table, [(d["date"].strftime("%Y-%m-%d"), money(d["amount"]), d["purpose"], d["note"], d["user"])
+                              for d in deds], [d["id"] for d in deds])
+        self.ded_total.setText(f"إجمالي الخصومات اليومية: {money(sum(d['amount'] for d in deds))}")
+
+    @safe
+    def add_daily_deduction(self):
+        if DailyDeductionDialog(self.user, self).exec():
+            self.load()
+
+    @safe
+    def delete_deduction(self):
+        did = selected_id(self.ded_table)
+        if did and ask(self, "حذف هذا الخصم اليومي؟"):
+            services.delete_daily_deduction(self.user.id, did)
+            self.load()
 
     @safe
     def save_rent(self):

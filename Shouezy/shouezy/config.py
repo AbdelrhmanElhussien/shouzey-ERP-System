@@ -24,4 +24,3 @@ ROLE_EMP = "employee"
 ROLE_LABELS = {ROLE_ADMIN: "مدير", ROLE_EMP: "موظف"}
 DEFAULT_ADMIN = ("admin", "shouezy123")
 LOW_STOCK = 5
-DAILY_RENT = 150.0

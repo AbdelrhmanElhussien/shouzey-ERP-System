@@ -335,3 +335,42 @@ class MerchantDebtsDialog(QDialog):
         if did and ask(self, "حذف سجل الدين المحدد؟"):
             services.delete_merchant_debt(self.user.id, did)
             self.load()
+
+
+class DailyDeductionDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💸 تسجيل خصم يومي من الربح")
+        self.setMinimumWidth(420)
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        self.amount = QDoubleSpinBox()
+        self.amount.setRange(0.01, 100_000_000)
+        self.amount.setDecimals(2)
+        self.amount.setValue(150.0)
+        self.purpose = QComboBox()
+        self.purpose.setEditable(True)
+        self.purpose.addItems(["إيجار", "كهرباء", "جمعية", "مياه", "إنترنت", "رواتب", "أخرى"])
+        self.day = QDateEdit(QDate.currentDate())
+        self.day.setCalendarPopup(True)
+        self.note = QLineEdit()
+        self.note.setPlaceholderText("ملاحظة إضافية (اختياري)")
+        form.addRow("المبلغ المخصوم من الربح", self.amount)
+        form.addRow("الغرض", self.purpose)
+        form.addRow("التاريخ", self.day)
+        form.addRow("ملاحظة", self.note)
+        lay.addLayout(form)
+        lay.addLayout(button_row(self, "خصم وتسجيل"))
+
+    def accept(self):
+        try:
+            qd = self.day.date()
+            services.add_daily_deduction(
+                self.user.id, self.amount.value(), self.purpose.currentText(),
+                date(qd.year(), qd.month(), qd.day()), self.note.text()
+            )
+        except ServiceError as e:
+            warn(self, str(e))
+            return
+        super().accept()
