@@ -1,10 +1,13 @@
 """Business logic: auth, users, inventory, sales, returns, expenses, reports, backup."""
 import calendar
+import json
 import logging
 import os
 import re
 import shutil
 import sqlite3
+import urllib.error
+import urllib.request
 import uuid
 from datetime import date, datetime, time, timedelta
 
@@ -12,7 +15,7 @@ from PIL import Image
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload, selectinload
 
-from .config import (BACKUPS, COLORS, DATA, DB_PATH, EXPENSE_CATS, IMAGES, LOCAL_BACKUPS, LOW_STOCK, PAYMENTS,
+from .config import (BACKUPS, BASE, COLORS, DATA, DB_PATH, EXPENSE_CATS, IMAGES, LOCAL_BACKUPS, LOW_STOCK, PAYMENTS,
                      ROLE_ADMIN, ROLE_EMP, SIZES)
 from .database import (Activity, DailyDeduction, Expense, Invoice, InvoiceItem, MerchantDebt, MerchantDebtPayment,
                        Product, ReturnRec, Setting, User, Variant, engine, session_scope)
@@ -77,6 +80,30 @@ def get_logo_path():
     name = get_setting("logo")
     p = DATA / name if name else None
     return str(p) if p and p.exists() else None
+
+
+def set_splash_video(src):
+    ext = os.path.splitext(src)[1].lower()
+    if ext not in (".mp4", ".mov", ".avi", ".webm", ".mkv"):
+        raise ServiceError("صيغة الفيديو غير مدعومة (استخدم mp4 / mov / webm / avi / mkv)")
+    dst = DATA / f"splash{ext}"
+    shutil.copyfile(src, dst)
+    set_setting("splash_video", dst.name)
+    return str(dst)
+
+
+def get_splash_video_path():
+    name = get_setting("splash_video")
+    if name:
+        p = DATA / name
+        if p.exists():
+            return str(p)
+    for folder in (DATA, BASE):
+        for ext in (".mp4", ".mov", ".webm", ".avi", ".mkv"):
+            p = folder / f"splash{ext}"
+            if p.exists():
+                return str(p)
+    return None
 
 
 # -------------------------------------------------------------------- auth
@@ -186,6 +213,7 @@ def store_image(src):
 
 def list_products(search=""):
     with session_scope() as s:
+        s.query(Variant).filter(Variant.qty <= 0).delete(synchronize_session=False)
         q = s.query(Product).options(selectinload(Product.variants)).filter_by(active=True)
         if search.strip():
             q = q.filter(Product.name.like(f"%{search.strip()}%"))
@@ -287,11 +315,20 @@ def set_qty(actor, vid, qty):
         raise ServiceError("لا يمكن أن تكون الكمية سالبة")
     with session_scope() as s:
         v = s.get(Variant, vid)
+        if not v:
+            return True
+        p = v.product
         old = v.qty
+        if int(qty) <= 0:
+            _log(s, actor, f"حذف مقاس {v.size} ({v.color}) من {p.name} تلقائياً لنفاد الكمية ({old} ← 0)")
+            s.delete(v)
+            s.flush()
+            _archive_if_empty(s, actor, p)
+            return True
         v.qty = int(qty)
-        _log(s, actor, f"تعديل كمية {v.product.name} ({v.color} - {v.size}): {old} ← {int(qty)}")
+        _log(s, actor, f"تعديل كمية {p.name} ({v.color} - {v.size}): {old} ← {int(qty)}")
         s.flush()
-        return _archive_if_empty(s, actor, v.product)
+        return _archive_if_empty(s, actor, p)
 
 
 def delete_variant(actor, vid):
@@ -348,6 +385,8 @@ def create_sale(uid, items, discount, shipping, payment, cname, whatsapp, paid_a
             if v.qty < qty:
                 raise ServiceError(f"المتاح من {p.name} ({color} - {size}) هو {v.qty} فقط")
             v.qty -= qty
+            if v.qty <= 0:
+                s.delete(v)
             touched.add(p)
             lines.append(InvoiceItem(product_id=pid, product_name=p.name, color=color, size=size,
                                      qty=qty, price=p.selling_price, cost=p.purchase_price))
@@ -407,7 +446,8 @@ def list_invoices(search="", user_id=None, period="all"):
             q = q.filter(Invoice.date >= datetime.combine(today - timedelta(days=14), time.min))
         elif period == "month":
             q = q.filter(Invoice.date >= datetime.combine(today.replace(day=1), time.min))
-        return [_inv_dict(i) for i in q.order_by(Invoice.id.desc()).limit(1000).all()]
+        return [d for d in (_inv_dict(i) for i in q.order_by(Invoice.id.desc()).limit(1000).all())
+                if d["status"] != "مرتجعة بالكامل"]
 
 
 def get_invoice(iid):
@@ -417,6 +457,102 @@ def get_invoice(iid):
         if not i:
             raise ServiceError("الفاتورة غير موجودة")
         return _inv_dict(i, full=True)
+
+
+def mark_invoice_whatsapp_sent(iid, now=None):
+    with session_scope() as s:
+        i = s.get(Invoice, iid)
+        if i and not i.wa_sent_at:
+            i.wa_sent_at = now or datetime.now()
+
+
+def due_followups(hours=12, now=None):
+    cutoff = (now or datetime.now()) - timedelta(hours=hours)
+    with session_scope() as s:
+        rows = (s.query(Invoice).options(selectinload(Invoice.items), joinedload(Invoice.user))
+                .filter(Invoice.wa_sent_at.isnot(None), Invoice.followup_sent_at.is_(None),
+                        Invoice.wa_sent_at <= cutoff, Invoice.whatsapp != "", Invoice.whatsapp.isnot(None))
+                .order_by(Invoice.wa_sent_at.asc()).all())
+        out = []
+        for i in rows:
+            d = _inv_dict(i, full=True)
+            d["wa_sent_at"] = i.wa_sent_at
+            out.append(d)
+        return out
+
+
+def mark_followup_sent(uid, iid, now=None):
+    with session_scope() as s:
+        i = s.get(Invoice, iid)
+        if i and not i.followup_sent_at:
+            i.followup_sent_at = now or datetime.now()
+            _log(s, uid, f"إرسال متابعة رضا العميل لفاتورة {i.number} ({i.customer_name or i.whatsapp})")
+
+
+def followup_whatsapp_message(inv):
+    cname = inv.get("customer")
+    hello = f"أهلاً بحضرتك يا {cname}" if cname and cname != "-" else "أهلاً بحضرتك"
+    return (
+        f"{hello} في *Shouezy* 👠\n"
+        f"حابين نطمن على طلب حضرتك (فاتورة رقم *{inv['number']}*):\n"
+        "1️⃣ هل المنتج عجب حضرتك والمقاس والخامة مناسبين؟\n"
+        "2️⃣ هل في أي ملحوظات أو حاجة نقدر نحسنها لراحتك؟\n"
+        "3️⃣ لو في أي موديل أو مقاس أو حاجة حابب نزودهالك في الطلبات الجاية بلغنا فوراً ونسعد بخدمتك دائماً! 🌸"
+    )
+
+
+def send_whatsapp_api(phone, message):
+    """Send WhatsApp text message silently via Meta WhatsApp Cloud API if configured.
+    Returns True if sent via API, False if Cloud API credentials are not configured.
+    """
+    phone_id = (get_setting("wa_phone_id") or "").strip()
+    token = (get_setting("wa_token") or "").strip()
+    if not phone_id or not token:
+        return False
+    p = re.sub(r"[\s\-+()]", "", phone or "")
+    if p.startswith("01") and len(p) == 11:
+        p = "2" + p
+    if not p:
+        raise ServiceError("رقم الواتساب غير صالح")
+    url = f"https://graph.facebook.com/v20.0/{phone_id}/messages"
+    payload = json.dumps({
+        "messaging_product": "whatsapp",
+        "to": p,
+        "type": "text",
+        "text": {"body": message},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=payload,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status >= 400:
+                raise ServiceError(f"فشل إرسال واتساب التلقائي (HTTP {resp.status})")
+        return True
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")
+        logging.error("WhatsApp Cloud API error: %s", detail)
+        raise ServiceError(f"فشل إرسال واتساب التلقائي ({e.code})")
+    except Exception as e:
+        logging.exception("WhatsApp Cloud API request failed")
+        raise ServiceError(f"تعذر الاتصال بخدمة واتساب: {e}")
+
+
+def process_auto_followups(uid, hours=12):
+    """Automatically send 12h follow-ups in the background when Cloud API is configured."""
+    if not ((get_setting("wa_phone_id") or "").strip() and (get_setting("wa_token") or "").strip()):
+        return 0
+    sent = 0
+    for inv in due_followups(hours):
+        try:
+            if send_whatsapp_api(inv["whatsapp"], followup_whatsapp_message(inv)):
+                mark_followup_sent(uid, inv["id"])
+                sent += 1
+        except ServiceError:
+            logging.exception("Auto follow-up failed for %s", inv["number"])
+    return sent
 
 
 # ----------------------------------------------------------------- returns
@@ -595,21 +731,23 @@ def period_report(start, end):
         for i in invs:
             r = by_emp.setdefault(i.user.name if i.user else "-", [0, 0.0])
             r[0] += 1
-            r[1] += i.total
+            r[1] += (i.subtotal - i.discount)
         for e in exps:
             by_cat[e.category] = by_cat.get(e.category, 0) + e.amount
         for d in deds:
             key = f"خصم يومي: {d.purpose}"
             by_cat[key] = by_cat.get(key, 0) + d.amount
         daily_deductions = sum(d.amount for d in deds)
-        sales = sum(i.total for i in invs)
+        sales = sum(i.subtotal - i.discount for i in invs)
+        shipping = sum(i.shipping for i in invs)
         returns = sum(r.amount for r in rets)
-        cogs = round(sum(i.cost for i in invs) - sum(r.amount - r.profit for r in rets), 2)
-        gross = sum(i.subtotal - i.discount - i.cost for i in invs) - sum(r.profit for r in rets)
+        cogs = max(0.0, round(sum(i.cost for i in invs) - sum(r.amount - r.profit for r in rets), 2))
+        gross = max(0.0, sum(i.subtotal - i.discount - i.cost for i in invs) - sum(r.profit for r in rets))
         expenses = sum(e.amount for e in exps) + daily_deductions
-        return dict(sales=sales, returns=returns, net_sales=sales - returns, cogs=cogs, gross_profit=gross,
-                    expenses=expenses, daily_deductions=daily_deductions, net_profit=gross - expenses,
-                    items_sold=sum(x.qty for i in invs for x in i.items) - sum(r.qty for r in rets),
+        return dict(sales=sales, shipping=shipping, returns=returns, net_sales=max(0.0, sales - returns), cogs=cogs,
+                    gross_profit=gross, expenses=expenses, daily_deductions=daily_deductions,
+                    net_profit=round(gross - expenses, 2),
+                    items_sold=max(0, sum(x.qty for i in invs for x in i.items) - sum(r.qty for r in rets)),
                     invoices=len(invs), by_emp=sorted(by_emp.items(), key=lambda kv: -kv[1][1]),
                     by_cat=sorted(by_cat.items(), key=lambda kv: -kv[1]))
 
@@ -736,7 +874,8 @@ def daily_whatsapp_report(today=None):
     lines = [
         f"📊 *تقرير Shouezy اليومي — {today.strftime('%Y-%m-%d')}*",
         f"🧾 عدد الفواتير: {rep['invoices']} | القطع المباعة: {rep['items_sold']}",
-        f"💰 إجمالي المبيعات: {rep['sales']:,.2f} ج.م",
+        f"💰 إجمالي المبيعات (بدون الشحن): {rep['sales']:,.2f} ج.م",
+        f"🚚 الشحن: {rep['shipping']:,.2f} ج.م",
         f"↩️ المرتجعات: {rep['returns']:,.2f} ج.م",
         f"✅ صافي المبيعات: {rep['net_sales']:,.2f} ج.م",
         f"📦 تكلفة البضاعة: {rep['cogs']:,.2f} ج.م",
@@ -818,7 +957,8 @@ def export_excel(path):
     rep = period_report(first_day, date.today())
     debts = debts_summary()
     sheet("ملخص التقارير", ["البند", "القيمة"],
-          [("إجمالي المبيعات", rep["sales"]), ("المرتجعات", rep["returns"]), ("صافي المبيعات", rep["net_sales"]),
+          [("إجمالي المبيعات (بدون الشحن)", rep["sales"]), ("الشحن", rep["shipping"]),
+           ("المرتجعات", rep["returns"]), ("صافي المبيعات", rep["net_sales"]),
            ("تكلفة البضاعة", rep["cogs"]), ("إجمالي الربح", rep["gross_profit"]), ("المصروفات", rep["expenses"]),
            ("صافي الربح", rep["net_profit"]), ("ليك عند العملاء (آجل)", debts["receivables"]),
            ("عليك للتجار (ديون)", debts["payables"])]

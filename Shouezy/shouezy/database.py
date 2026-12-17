@@ -63,6 +63,8 @@ class Invoice(Base):
     total = Column(Float, default=0)
     paid_amount = Column(Float, default=0)
     cost = Column(Float, default=0)
+    wa_sent_at = Column(DateTime)
+    followup_sent_at = Column(DateTime)
     user = relationship("User")
     items = relationship("InvoiceItem", back_populates="invoice", order_by="InvoiceItem.id")
 
@@ -183,6 +185,10 @@ def init_db():
         if "paid_amount" not in cols:
             conn.exec_driver_sql("ALTER TABLE invoices ADD COLUMN paid_amount FLOAT DEFAULT 0")
             conn.exec_driver_sql("UPDATE invoices SET paid_amount = total WHERE paid_amount = 0 OR paid_amount IS NULL")
+        if "wa_sent_at" not in cols:
+            conn.exec_driver_sql("ALTER TABLE invoices ADD COLUMN wa_sent_at DATETIME")
+        if "followup_sent_at" not in cols:
+            conn.exec_driver_sql("ALTER TABLE invoices ADD COLUMN followup_sent_at DATETIME")
         mcols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(merchant_debts)").fetchall()}
         if "phone" not in mcols:
             conn.exec_driver_sql("ALTER TABLE merchant_debts ADD COLUMN phone VARCHAR(30)")
