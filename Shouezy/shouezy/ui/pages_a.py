@@ -1,15 +1,15 @@
 """Dashboard, Inventory and POS pages."""
-from datetime import date
+from datetime import date, datetime
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QListView, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCalendarWidget, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QPushButton,
+                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import services
 from ..config import COLOR_HEX, COLORS, LOW_STOCK, PAYMENTS, ROLE_ADMIN, SIZES
-from .dialogs import DailyDeductionDialog, InvoiceDialog, ProductDialog, StockDialog
+from .dialogs import DailyDeductionDialog, FollowUpDialog, InvoiceDialog, ProductDialog, StockDialog
 from .widgets import (Card, StatCard, ask, bind, btn, fill, info, make_table, money, muted, pixmap_for, safe,
                       selected_id, title_label)
 
@@ -32,16 +32,41 @@ class Dashboard(QWidget):
         self.user = user
         self.admin = user.role == ROLE_ADMIN
         lay = page_layout(self, "لوحة التحكم")
+        hbar = QHBoxLayout()
+        clock_card = Card()
+        clock_card.setStyleSheet(
+            "QFrame#card{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #181822,stop:1 #2A2236);"
+            "border-radius:16px;}"
+        )
+        clay = QHBoxLayout(clock_card)
+        clay.setContentsMargins(18, 10, 18, 10)
+        clay.setSpacing(14)
+        self.clock_lbl = QLabel()
+        self.clock_lbl.setStyleSheet("color:#FF6B9D;font-size:20px;font-weight:bold;")
+        self.date_lbl = QLabel()
+        self.date_lbl.setStyleSheet("color:#E6E7EE;font-size:14px;")
+        cal_btn = btn("📅 النتيجة", "flat2")
+        cal_btn.setStyleSheet(
+            "background:#2E2B3F;color:white;border-radius:10px;padding:6px 14px;font-weight:bold;"
+        )
+        bind(cal_btn, self.open_calendar)
+        clay.addWidget(self.clock_lbl)
+        clay.addWidget(self.date_lbl)
+        clay.addWidget(cal_btn)
+        hbar.addWidget(clock_card)
+        hbar.addStretch()
         if self.admin:
-            hbar = QHBoxLayout()
             ded_btn = btn("💸 تسجيل الخصم اليومي من الربح", "flat2")
             bind(ded_btn, self.open_daily_deduction)
-            hbar.addWidget(ded_btn)
-            hbar.addStretch()
             reset_btn = btn("🗑️ مسح كل البيانات للتجربة", "danger")
             bind(reset_btn, self.reset_data)
+            hbar.addWidget(ded_btn)
             hbar.addWidget(reset_btn)
-            lay.addLayout(hbar)
+        lay.addLayout(hbar)
+        self._clock_timer = QTimer(self)
+        self._clock_timer.timeout.connect(self.update_clock)
+        self._clock_timer.start(1000)
+        self.update_clock()
         self.ded_banner = QFrame()
         self.ded_banner.setStyleSheet("background:#FFF4E5;border:1px solid #FFD599;border-radius:12px;")
         dlay = QHBoxLayout(self.ded_banner)
@@ -54,13 +79,25 @@ class Dashboard(QWidget):
         dlay.addWidget(dbtn)
         self.ded_banner.setVisible(False)
         lay.addWidget(self.ded_banner)
+        self.fu_banner = QFrame()
+        self.fu_banner.setStyleSheet("background:#E8F4FD;border:1px solid #90CAF9;border-radius:12px;")
+        flay = QHBoxLayout(self.fu_banner)
+        flay.setContentsMargins(14, 10, 14, 10)
+        self.fu_lbl = QLabel()
+        self.fu_lbl.setStyleSheet("color:#0D47A1;font-weight:bold;")
+        fbtn = btn("💬 إرسال رسائل المتابعة")
+        bind(fbtn, self.open_followups)
+        flay.addWidget(self.fu_lbl, 1)
+        flay.addWidget(fbtn)
+        self.fu_banner.setVisible(False)
+        lay.addWidget(self.fu_banner)
         self.rent_banner = QLabel()
         self.rent_banner.setVisible(False)
         lay.addWidget(self.rent_banner)
         row = QHBoxLayout()
         row.setSpacing(14)
         specs = [("today", "مبيعات اليوم", "#FF2E63"), ("month", "مبيعات الشهر", "#6C5CE7"),
-                 ("items", "القطع المباعة (الشهر)", "#0984E3")]
+                 ("shipping", "الشحن (الشهر)", "#636E72"), ("items", "القطع المباعة (الشهر)", "#0984E3")]
         if self.admin:
             specs += [("profit", "صافي الربح (الشهر)", "#00C896"), ("returns", "المرتجعات (الشهر)", "#FF8A00")]
         self.cards = {}
@@ -75,7 +112,6 @@ class Dashboard(QWidget):
             for key, title, color in (
                 ("payables", "عليك للتجار", "#FF2E63"),
                 ("receivables", "ليك عند العملاء", "#0984E3"),
-                ("net_debts", "صافي الديون", "#00C896"),
             ):
                 c = StatCard(title, color)
                 self.cards[key] = c
@@ -99,10 +135,9 @@ class Dashboard(QWidget):
             l2.addWidget(self.emp)
             bottom.addWidget(c2, 2)
         lay.addLayout(bottom, 1)
-        if self.admin:
-            self._alert_timer = QTimer(self)
-            self._alert_timer.timeout.connect(self.check_daily_alert)
-            self._alert_timer.start(60_000)
+        self._alert_timer = QTimer(self)
+        self._alert_timer.timeout.connect(self.check_daily_alert)
+        self._alert_timer.start(60_000)
 
     @safe
     def refresh(self):
@@ -111,14 +146,14 @@ class Dashboard(QWidget):
         rm = services.period_report(today.replace(day=1), today)
         self.cards["today"].set(money(rt["net_sales"]))
         self.cards["month"].set(money(rm["net_sales"]))
+        self.cards["shipping"].set(money(rm["shipping"]))
         self.cards["items"].set(str(rm["items_sold"]))
         if self.admin:
-            self.cards["profit"].set(money(rm["net_profit"]))
+            self.cards["profit"].set(money(rm["net_profit"]), danger=rm["net_profit"] < 0)
             self.cards["returns"].set(money(rm["returns"]))
             debts = services.debts_summary()
             self.cards["payables"].set(money(debts["payables"]))
             self.cards["receivables"].set(money(debts["receivables"]))
-            self.cards["net_debts"].set(money(debts["net"]))
             fill(self.emp, [(n, v[0], money(v[1])) for n, v in rm["by_emp"]])
         fill(self.low, [(x["name"], x["color"], x["size"], x["qty"]) for x in services.low_stock()])
         rem = services.rent_reminder(today) if self.admin else None
@@ -139,6 +174,46 @@ class Dashboard(QWidget):
 
     def check_daily_alert(self):
         self.ded_banner.setVisible(self.admin and services.needs_daily_deduction_alert())
+        services.process_auto_followups(self.user.id, 12)
+        due = services.due_followups(12)
+        if due:
+            self.fu_lbl.setText(f"💬 يوجد {len(due)} عميل مرّ 12 ساعة على استلامهم الفاتورة — جاهزون لرسالة متابعة الرضا والطلبات")
+            self.fu_banner.setVisible(True)
+        else:
+            self.fu_banner.setVisible(False)
+
+    def update_clock(self):
+        now = datetime.now()
+        days = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+        months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+                  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+        h = now.hour % 12 or 12
+        ampm = "ص" if now.hour < 12 else "م"
+        self.clock_lbl.setText(f"🕒 {h:02d}:{now.minute:02d}:{now.second:02d} {ampm}")
+        self.date_lbl.setText(f"{days[now.weekday()]}، {now.day} {months[now.month - 1]} {now.year}")
+
+    def open_calendar(self):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("📅 النتيجة")
+        dlg.setMinimumSize(400, 340)
+        lay = QVBoxLayout(dlg)
+        cal = QCalendarWidget()
+        cal.setLocale(QLocale(QLocale.Arabic, QLocale.Egypt))
+        cal.setGridVisible(True)
+        cal.setStyleSheet(
+            "QCalendarWidget QWidget#qt_calendar_navigationbar{background:#FF2E63;color:white;border-radius:8px;}"
+            "QCalendarWidget QToolButton{color:white;font-weight:bold;background:transparent;padding:6px;}"
+            "QCalendarWidget QAbstractItemView:enabled{selection-background-color:#FF2E63;selection-color:white;}"
+        )
+        lay.addWidget(cal)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(dlg.accept)
+        lay.addWidget(close_btn, 0, Qt.AlignLeft)
+        dlg.exec()
+
+    def open_followups(self):
+        FollowUpDialog(self.user, self).exec()
+        self.check_daily_alert()
 
     def open_daily_deduction(self):
         if DailyDeductionDialog(self.user, self).exec():

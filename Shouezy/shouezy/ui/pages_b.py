@@ -332,8 +332,9 @@ class ReportsPage(QWidget):
         row.setSpacing(14)
         self.cards = {}
         for k, t, c in (("sales", "إجمالي المبيعات", "#6C5CE7"), ("net_sales", "صافي المبيعات", "#0984E3"),
-                        ("cogs", "تكلفة البضاعة", "#636E72"), ("expenses", "المصروفات", "#FF2E63"),
-                        ("net_profit", "صافي الربح", "#00C896"), ("items_sold", "القطع المباعة", "#FF8A00")):
+                        ("shipping", "الشحن", "#A29BFE"), ("cogs", "تكلفة البضاعة", "#636E72"),
+                        ("expenses", "المصروفات", "#FF2E63"), ("net_profit", "صافي الربح", "#00C896"),
+                        ("items_sold", "القطع المباعة", "#FF8A00")):
             self.cards[k] = StatCard(t, c)
             row.addWidget(self.cards[k])
         lay.addLayout(row)
@@ -358,10 +359,11 @@ class ReportsPage(QWidget):
     def refresh(self):
         r = services.period_report(_pydate(self.a.date()), _pydate(self.b.date()))
         for k, c in self.cards.items():
-            c.set(str(r[k]) if k == "items_sold" else money(r[k]))
+            c.set(str(r[k]) if k == "items_sold" else money(r[k]),
+                  danger=(k == "net_profit" and r[k] < 0))
         debts = services.debts_summary()
         self.debts_lbl.setText(
-            f"🟢 ليك عند العملاء (آجل): {money(debts['receivables'])}   &nbsp;|&nbsp;   "
+            f"🟢 ليك عند العملاء (آجل): {money(debts['receivables'])}   "
             f"🔴 عليك للتجار (ديون): {money(debts['payables'])}"
         )
         fill(self.emp, [(n, v[0], money(v[1])) for n, v in r["by_emp"]])
@@ -462,7 +464,9 @@ class SettingsPage(QWidget):
         v = QVBoxLayout(card)
         v.setContentsMargins(20, 20, 20, 20)
         v.setSpacing(12)
-        for text, fn in (("🖼️ تغيير شعار المحل", self.logo), ("📊 تصدير كل البيانات إلى Excel", self.excel),
+        for text, fn in (("🖼️ تغيير شعار المحل", self.logo),
+                         ("🎬 اختيار فيديو شاشة البداية (5 ثوانٍ)", self.splash_video),
+                         ("📊 تصدير كل البيانات إلى Excel", self.excel),
                          ("💾 نسخة احتياطية كاملة لقاعدة البيانات", self.backup),
                          ("♻️ استعادة نسخة احتياطية", self.restore)):
             b = btn(text, "flat2")
@@ -472,10 +476,38 @@ class SettingsPage(QWidget):
         v.addWidget(muted(f"مجلد النسخ التلقائية قبل الاستعادة: {BACKUPS}"))
         v.addWidget(muted(f"مجلد النسخ الاحتياطي التلقائي على الجهاز (عند الخروج/الإغلاق): {LOCAL_BACKUPS}"))
         lay.addWidget(card)
+
+        wa_card = Card()
+        wv = QVBoxLayout(wa_card)
+        wv.setContentsMargins(20, 16, 20, 16)
+        wv.setSpacing(10)
+        wv.addWidget(QLabel("<b>📱 الإرسال التلقائي عبر واتساب (WhatsApp Cloud API)</b>"))
+        wv.addWidget(muted("عند إدخال البيانات التالية يتم إرسال الفواتير ورسائل المتابعة تلقائياً بدون الضغط على Send:"))
+        wrow = QHBoxLayout()
+        self.wa_phone_id = QLineEdit()
+        self.wa_phone_id.setPlaceholderText("Phone Number ID (من Meta)")
+        self.wa_token = QLineEdit()
+        self.wa_token.setEchoMode(QLineEdit.Password)
+        self.wa_token.setPlaceholderText("Access Token (من Meta)")
+        save_wa = btn("حفظ إعدادات واتساب")
+        bind(save_wa, self.save_wa)
+        wrow.addWidget(self.wa_phone_id, 1)
+        wrow.addWidget(self.wa_token, 2)
+        wrow.addWidget(save_wa)
+        wv.addLayout(wrow)
+        lay.addWidget(wa_card)
         lay.addStretch()
 
+    @safe
     def refresh(self):
-        pass
+        self.wa_phone_id.setText(services.get_setting("wa_phone_id", "") or "")
+        self.wa_token.setText(services.get_setting("wa_token", "") or "")
+
+    @safe
+    def save_wa(self):
+        services.set_setting("wa_phone_id", self.wa_phone_id.text().strip())
+        services.set_setting("wa_token", self.wa_token.text().strip())
+        info(self, "تم حفظ إعدادات الواتساب التلقائي بنجاح")
 
     @safe
     def logo(self):
@@ -483,6 +515,14 @@ class SettingsPage(QWidget):
         if p:
             services.set_logo(p)
             self.on_logo()
+
+    @safe
+    def splash_video(self):
+        p, _ = QFileDialog.getOpenFileName(self, "اختر فيديو شاشة البداية", "",
+                                           "Videos (*.mp4 *.mov *.webm *.avi *.mkv)")
+        if p:
+            services.set_splash_video(p)
+            info(self, "تم حفظ فيديو شاشة البداية بنجاح — سيظهر عند تشغيل البرنامج لمدة 5 ثوانٍ")
 
     @safe
     def excel(self):

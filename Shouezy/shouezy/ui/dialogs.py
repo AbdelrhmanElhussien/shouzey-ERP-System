@@ -98,6 +98,51 @@ class ProductDialog(QDialog):
         super().accept()
 
 
+class FollowUpDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💬 متابعة رضا العملاء (بعد 12 ساعة من استلام الفاتورة)")
+        self.setMinimumSize(780, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(muted("العملاء الذين مرّ 12 ساعة أو أكثر على استلامهم الفاتورة عبر واتساب:"))
+        self.table = make_table(["رقم الفاتورة", "العميل", "واتساب", "إرسال الفاتورة", "إرسال المتابعة", "تخطي"])
+        lay.addWidget(self.table, 1)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        self.load()
+
+    @safe
+    def load(self):
+        rows = services.due_followups(12)
+        fill(self.table, [
+            (r["number"], r["customer"], r["whatsapp"], dtstr(r["wa_sent_at"]), "", "")
+            for r in rows
+        ], [r["id"] for r in rows])
+        for idx, r in enumerate(rows):
+            sb = btn("📱 إرسال متابعة")
+            sb.clicked.connect(lambda *_, inv=r: self.send_one(inv))
+            self.table.setCellWidget(idx, 4, sb)
+            sk = btn("تخطي", "flat2")
+            sk.clicked.connect(lambda *_, iid=r["id"]: self.skip_one(iid))
+            self.table.setCellWidget(idx, 5, sk)
+
+    @safe
+    def send_one(self, inv):
+        open_whatsapp(inv["whatsapp"], services.followup_whatsapp_message(inv))
+        services.mark_followup_sent(self.user.id, inv["id"])
+        self.load()
+
+    @safe
+    def skip_one(self, iid):
+        services.mark_followup_sent(self.user.id, iid)
+        self.load()
+
+
 class StockDialog(QDialog):
     """Add colors / sizes (quantities are ADDED to the existing stock)."""
 
@@ -122,6 +167,51 @@ class StockDialog(QDialog):
             warn(self, str(e))
             return
         super().accept()
+
+
+class FollowUpDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💬 متابعة رضا العملاء (بعد 12 ساعة من استلام الفاتورة)")
+        self.setMinimumSize(780, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(muted("العملاء الذين مرّ 12 ساعة أو أكثر على استلامهم الفاتورة عبر واتساب:"))
+        self.table = make_table(["رقم الفاتورة", "العميل", "واتساب", "إرسال الفاتورة", "إرسال المتابعة", "تخطي"])
+        lay.addWidget(self.table, 1)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        self.load()
+
+    @safe
+    def load(self):
+        rows = services.due_followups(12)
+        fill(self.table, [
+            (r["number"], r["customer"], r["whatsapp"], dtstr(r["wa_sent_at"]), "", "")
+            for r in rows
+        ], [r["id"] for r in rows])
+        for idx, r in enumerate(rows):
+            sb = btn("📱 إرسال متابعة")
+            sb.clicked.connect(lambda *_, inv=r: self.send_one(inv))
+            self.table.setCellWidget(idx, 4, sb)
+            sk = btn("تخطي", "flat2")
+            sk.clicked.connect(lambda *_, iid=r["id"]: self.skip_one(iid))
+            self.table.setCellWidget(idx, 5, sk)
+
+    @safe
+    def send_one(self, inv):
+        open_whatsapp(inv["whatsapp"], services.followup_whatsapp_message(inv))
+        services.mark_followup_sent(self.user.id, inv["id"])
+        self.load()
+
+    @safe
+    def skip_one(self, iid):
+        services.mark_followup_sent(self.user.id, iid)
+        self.load()
 
 
 class UserDialog(QDialog):
@@ -161,6 +251,51 @@ class UserDialog(QDialog):
         super().accept()
 
 
+class FollowUpDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💬 متابعة رضا العملاء (بعد 12 ساعة من استلام الفاتورة)")
+        self.setMinimumSize(780, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(muted("العملاء الذين مرّ 12 ساعة أو أكثر على استلامهم الفاتورة عبر واتساب:"))
+        self.table = make_table(["رقم الفاتورة", "العميل", "واتساب", "إرسال الفاتورة", "إرسال المتابعة", "تخطي"])
+        lay.addWidget(self.table, 1)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        self.load()
+
+    @safe
+    def load(self):
+        rows = services.due_followups(12)
+        fill(self.table, [
+            (r["number"], r["customer"], r["whatsapp"], dtstr(r["wa_sent_at"]), "", "")
+            for r in rows
+        ], [r["id"] for r in rows])
+        for idx, r in enumerate(rows):
+            sb = btn("📱 إرسال متابعة")
+            sb.clicked.connect(lambda *_, inv=r: self.send_one(inv))
+            self.table.setCellWidget(idx, 4, sb)
+            sk = btn("تخطي", "flat2")
+            sk.clicked.connect(lambda *_, iid=r["id"]: self.skip_one(iid))
+            self.table.setCellWidget(idx, 5, sk)
+
+    @safe
+    def send_one(self, inv):
+        open_whatsapp(inv["whatsapp"], services.followup_whatsapp_message(inv))
+        services.mark_followup_sent(self.user.id, inv["id"])
+        self.load()
+
+    @safe
+    def skip_one(self, iid):
+        services.mark_followup_sent(self.user.id, iid)
+        self.load()
+
+
 class ChangePasswordDialog(QDialog):
     def __init__(self, uid, forced=False, parent=None):
         super().__init__(parent)
@@ -186,6 +321,51 @@ class ChangePasswordDialog(QDialog):
             warn(self, str(e))
             return
         super().accept()
+
+
+class FollowUpDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💬 متابعة رضا العملاء (بعد 12 ساعة من استلام الفاتورة)")
+        self.setMinimumSize(780, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(muted("العملاء الذين مرّ 12 ساعة أو أكثر على استلامهم الفاتورة عبر واتساب:"))
+        self.table = make_table(["رقم الفاتورة", "العميل", "واتساب", "إرسال الفاتورة", "إرسال المتابعة", "تخطي"])
+        lay.addWidget(self.table, 1)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        self.load()
+
+    @safe
+    def load(self):
+        rows = services.due_followups(12)
+        fill(self.table, [
+            (r["number"], r["customer"], r["whatsapp"], dtstr(r["wa_sent_at"]), "", "")
+            for r in rows
+        ], [r["id"] for r in rows])
+        for idx, r in enumerate(rows):
+            sb = btn("📱 إرسال متابعة")
+            sb.clicked.connect(lambda *_, inv=r: self.send_one(inv))
+            self.table.setCellWidget(idx, 4, sb)
+            sk = btn("تخطي", "flat2")
+            sk.clicked.connect(lambda *_, iid=r["id"]: self.skip_one(iid))
+            self.table.setCellWidget(idx, 5, sk)
+
+    @safe
+    def send_one(self, inv):
+        open_whatsapp(inv["whatsapp"], services.followup_whatsapp_message(inv))
+        services.mark_followup_sent(self.user.id, inv["id"])
+        self.load()
+
+    @safe
+    def skip_one(self, iid):
+        services.mark_followup_sent(self.user.id, iid)
+        self.load()
 
 
 class InvoiceDialog(QDialog):
@@ -215,9 +395,12 @@ class InvoiceDialog(QDialog):
         foot = QHBoxLayout()
         wa_btn = btn("📱 إرسال الفاتورة واتساب", "flat2")
         bind(wa_btn, self.send_whatsapp)
+        fu_btn = btn("💬 متابعة رضا العميل", "flat2")
+        bind(fu_btn, self.send_followup)
         close_btn = btn("إغلاق")
         close_btn.clicked.connect(self.accept)
         foot.addWidget(wa_btn)
+        foot.addWidget(fu_btn)
         foot.addStretch()
         foot.addWidget(close_btn)
         lay.addLayout(foot)
@@ -248,7 +431,15 @@ class InvoiceDialog(QDialog):
             lines.append(f"المتبقي: {money(self.inv.get('remaining', 0))}")
         lines.append(f"طريقة الدفع: {self.inv['payment']}")
         lines.append("شكراً لتعاملكم معنا!")
+        services.mark_invoice_whatsapp_sent(self.inv["id"])
         open_whatsapp(phone, "\n".join(lines))
+
+    def send_followup(self):
+        phone = (self.inv.get("whatsapp") or "").strip()
+        if not phone:
+            warn(self, "لا يوجد رقم واتساب مسجل لهذه الفاتورة")
+            return
+        open_whatsapp(phone, services.followup_whatsapp_message(self.inv))
 
 
 class MerchantDebtsDialog(QDialog):
@@ -374,3 +565,48 @@ class DailyDeductionDialog(QDialog):
             warn(self, str(e))
             return
         super().accept()
+
+
+class FollowUpDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent)
+        self.user = user
+        self.setWindowTitle("💬 متابعة رضا العملاء (بعد 12 ساعة من استلام الفاتورة)")
+        self.setMinimumSize(780, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(muted("العملاء الذين مرّ 12 ساعة أو أكثر على استلامهم الفاتورة عبر واتساب:"))
+        self.table = make_table(["رقم الفاتورة", "العميل", "واتساب", "إرسال الفاتورة", "إرسال المتابعة", "تخطي"])
+        lay.addWidget(self.table, 1)
+        close_btn = btn("إغلاق", "flat2")
+        close_btn.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        self.load()
+
+    @safe
+    def load(self):
+        rows = services.due_followups(12)
+        fill(self.table, [
+            (r["number"], r["customer"], r["whatsapp"], dtstr(r["wa_sent_at"]), "", "")
+            for r in rows
+        ], [r["id"] for r in rows])
+        for idx, r in enumerate(rows):
+            sb = btn("📱 إرسال متابعة")
+            sb.clicked.connect(lambda *_, inv=r: self.send_one(inv))
+            self.table.setCellWidget(idx, 4, sb)
+            sk = btn("تخطي", "flat2")
+            sk.clicked.connect(lambda *_, iid=r["id"]: self.skip_one(iid))
+            self.table.setCellWidget(idx, 5, sk)
+
+    @safe
+    def send_one(self, inv):
+        open_whatsapp(inv["whatsapp"], services.followup_whatsapp_message(inv))
+        services.mark_followup_sent(self.user.id, inv["id"])
+        self.load()
+
+    @safe
+    def skip_one(self, iid):
+        services.mark_followup_sent(self.user.id, iid)
+        self.load()

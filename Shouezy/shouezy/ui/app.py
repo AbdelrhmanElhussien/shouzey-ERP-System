@@ -5,16 +5,20 @@ from .. import services
 from .dialogs import ChangePasswordDialog
 from .login import LoginWindow
 from .main_window import MainWindow
+from .splash import SplashWindow
 
 
 class Controller:
     def __init__(self):
+        self.splash = None
         self.login = None
         self.win = None
 
     def start(self):
         services.clear_session()
-        self.show_login()
+        self.splash = SplashWindow(5_000)
+        self.splash.finished.connect(self.show_login)
+        self.splash.show()
 
     def show_login(self):
         self.login = LoginWindow()

@@ -10,13 +10,17 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFrame,
                                QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout)
 
+from .. import services
 from ..config import IMAGES
 from ..services import ServiceError
 
 
 def money(x):
     x = float(x or 0)
-    return (f"{x:,.0f}" if abs(x - round(x)) < 0.005 else f"{x:,.2f}") + " ج.م"
+    sign = "\u200e-" if x < -0.004 else ""
+    ax = abs(x)
+    num = f"{ax:,.0f}" if abs(ax - round(ax)) < 0.005 else f"{ax:,.2f}"
+    return f"{sign}{num} ج.م"
 
 
 def dtstr(d):
@@ -102,6 +106,8 @@ class Card(QFrame):
 class StatCard(Card):
     def __init__(self, title, color):
         super().__init__()
+        self.color = color
+        self.base_title = title
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 16)
         self.t = QLabel(title)
@@ -111,7 +117,17 @@ class StatCard(Card):
         lay.addWidget(self.t)
         lay.addWidget(self.v)
 
-    def set(self, text):
+    def set(self, text, danger=False):
+        if danger:
+            self.setStyleSheet("QFrame#card{background:#FFE5EA;border:2px solid #FF2E63;border-radius:20px;}")
+            self.t.setText(f"⚠️ {self.base_title} (خسارة)")
+            self.t.setStyleSheet("color:#D6254F;font-weight:bold;")
+            self.v.setStyleSheet("font-size:24px;font-weight:bold;color:#D6254F;")
+        else:
+            self.setStyleSheet("")
+            self.t.setText(self.base_title)
+            self.t.setStyleSheet("")
+            self.v.setStyleSheet(f"font-size:24px;font-weight:bold;color:{self.color};")
         self.v.setText(text)
 
 
@@ -175,7 +191,10 @@ def button_row(dialog, ok_text="حفظ"):
 
 
 def open_whatsapp(phone, message):
-    """Open WhatsApp directly via whatsapp:// protocol (no browser permission prompt), with wa.me fallback."""
+    """Send silently via WhatsApp Cloud API if configured; otherwise open WhatsApp directly."""
+    if services.send_whatsapp_api(phone, message):
+        info(None, "تم إرسال رسالة الواتساب تلقائياً بنجاح")
+        return True
     p = (phone or "").strip()
     if p.startswith("01") and len(p) == 11:
         p = "2" + p
@@ -184,10 +203,11 @@ def open_whatsapp(phone, message):
     if os.name == "nt":
         try:
             os.startfile(f"whatsapp://send?phone={p}&text={encoded}")
-            return
+            return False
         except OSError:
             pass
     QDesktopServices.openUrl(QUrl(f"https://wa.me/{p}?text={encoded}"))
+    return False
 
 
 def ask_qty(parent, title, label, maximum):
