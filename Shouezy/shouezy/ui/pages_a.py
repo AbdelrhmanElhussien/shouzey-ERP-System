@@ -1,25 +1,34 @@
-"""Dashboard, Inventory and POS pages."""
+"""Dashboard, Inventory and POS pages — Modern Light Neon."""
 from datetime import date, datetime
 
 from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QCalendarWidget, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (QCalendarWidget, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView, QListWidget,
+                               QListWidgetItem, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import services
-from ..config import COLOR_HEX, COLORS, LOW_STOCK, PAYMENTS, ROLE_ADMIN, SIZES
+from ..config import COLOR_HEX, COLORS, LOW_STOCK, LOYALTY_DISCOUNT_PCT, PAYMENTS, ROLE_ADMIN, SIZES
+from . import theme as T
 from .dialogs import DailyDeductionDialog, FollowUpDialog, InvoiceDialog, ProductDialog, StockDialog
-from .widgets import (Card, StatCard, ask, bind, btn, fill, info, make_table, money, muted, pixmap_for, safe,
-                      selected_id, title_label)
+from .icons import get_icon, icon_pixmap
+from .widgets import (Card, EmptyState, NotificationCard, StatCard, ask, bind, btn, fill, icon_btn, info, make_table,
+                      money, muted, pixmap_for, safe, search_input, section_label, title_label)
 
 
-def page_layout(page, title):
+def page_layout(page, title, subtitle=None):
     page.setObjectName("page")
     lay = QVBoxLayout(page)
-    lay.setContentsMargins(24, 24, 24, 24)
+    lay.setContentsMargins(24, 22, 24, 22)
     lay.setSpacing(16)
-    lay.addWidget(title_label(title))
+    head = QVBoxLayout()
+    head.setSpacing(2)
+    head.addWidget(title_label(title))
+    if subtitle:
+        sub = QLabel(subtitle)
+        sub.setObjectName("muted")
+        head.addWidget(sub)
+    lay.addLayout(head)
     return lay
 
 
@@ -31,110 +40,138 @@ class Dashboard(QWidget):
         super().__init__()
         self.user = user
         self.admin = user.role == ROLE_ADMIN
-        lay = page_layout(self, "لوحة التحكم")
-        hbar = QHBoxLayout()
+        self.setObjectName("page")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 22)
+        root.setSpacing(16)
+
+        # Header row with title + modern light clock/calendar card + admin actions
+        hdr = QHBoxLayout()
+        hdr.setSpacing(12)
+        tcol = QVBoxLayout()
+        tcol.setSpacing(2)
+        tcol.addWidget(title_label("لوحة التحكم"))
+        sub = QLabel(f"مرحباً {user.name} — Shouezy ERP")
+        sub.setObjectName("muted")
+        tcol.addWidget(sub)
+        hdr.addLayout(tcol)
+        hdr.addStretch()
+
         clock_card = Card()
-        clock_card.setStyleSheet(
-            "QFrame#card{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #181822,stop:1 #2A2236);"
-            "border-radius:16px;}"
-        )
         clay = QHBoxLayout(clock_card)
-        clay.setContentsMargins(18, 10, 18, 10)
-        clay.setSpacing(14)
+        clay.setContentsMargins(14, 8, 14, 8)
+        clay.setSpacing(12)
+        clock_ic = QLabel()
+        clock_ic.setPixmap(icon_pixmap("clock", T.PRIMARY_BLUE, 18))
         self.clock_lbl = QLabel()
-        self.clock_lbl.setStyleSheet("color:#FF6B9D;font-size:20px;font-weight:bold;")
+        self.clock_lbl.setStyleSheet(
+            f"color:{T.PRIMARY_BLUE};font-size:15px;font-weight:bold;border:none;background:transparent;"
+        )
         self.date_lbl = QLabel()
-        self.date_lbl.setStyleSheet("color:#E6E7EE;font-size:14px;")
-        cal_btn = btn("📅 النتيجة", "flat2")
+        self.date_lbl.setStyleSheet(
+            f"color:{T.TEXT_SECONDARY};font-size:13px;border:none;background:transparent;"
+        )
+        cal_btn = btn("النتيجة", "flat2", icon_name="calendar-days", icon_size=15)
         cal_btn.setStyleSheet(
-            "background:#2E2B3F;color:white;border-radius:10px;padding:6px 14px;font-weight:bold;"
+            f"background:{T.BG_SECONDARY};color:{T.PRIMARY_BLUE};border:1px solid {T.BORDER};"
+            f"border-radius:10px;padding:5px 12px;font-weight:600;"
         )
         bind(cal_btn, self.open_calendar)
+        clay.addWidget(clock_ic)
         clay.addWidget(self.clock_lbl)
         clay.addWidget(self.date_lbl)
         clay.addWidget(cal_btn)
-        hbar.addWidget(clock_card)
-        hbar.addStretch()
+        hdr.addWidget(clock_card)
+        root.addLayout(hdr)
+
         if self.admin:
-            ded_btn = btn("💸 تسجيل الخصم اليومي من الربح", "flat2")
+            abar = QHBoxLayout()
+            ded_btn = btn("تسجيل الخصم اليومي من الربح", "flat2", icon_name="wallet")
             bind(ded_btn, self.open_daily_deduction)
-            reset_btn = btn("🗑️ مسح كل البيانات للتجربة", "danger")
+            abar.addWidget(ded_btn)
+            abar.addStretch()
+            reset_btn = btn("مسح كل البيانات للتجربة", "danger", icon_name="trash-2")
             bind(reset_btn, self.reset_data)
-            hbar.addWidget(ded_btn)
-            hbar.addWidget(reset_btn)
-        lay.addLayout(hbar)
+            abar.addWidget(reset_btn)
+            root.addLayout(abar)
+
+        # Notification banners
+        self.ded_banner = NotificationCard(
+            "الساعة 10 مساءً أو بعدها: يرجى إدخال الخصم اليومي من الربح (إيجار / كهرباء / جمعية ...)",
+            tone="warning", icon_name="bell", action_text="إدخال الخصم الآن", on_action=self.open_daily_deduction,
+        )
+        self.ded_banner.setVisible(False)
+        root.addWidget(self.ded_banner)
+
+        self.fu_banner = NotificationCard(
+            "", tone="info", icon_name="message-circle",
+            action_text="إرسال رسائل المتابعة", on_action=self.open_followups,
+        )
+        self.fu_banner.setVisible(False)
+        root.addWidget(self.fu_banner)
+
+        self.rent_banner = NotificationCard("", tone="warning", icon_name="calendar-days")
+        self.rent_banner.setVisible(False)
+        root.addWidget(self.rent_banner)
+
+        # KPI Grid
+        self.cards = {}
+        kpi_grid = QGridLayout()
+        kpi_grid.setSpacing(14)
+        specs = [
+            ("today", "مبيعات اليوم", T.ACCENT_SALES, "trending-up"),
+            ("month", "مبيعات الشهر", T.PRIMARY_BLUE_DARK, "chart-line"),
+            ("shipping", "الشحن (الشهر)", T.ACCENT_SHIPPING, "truck"),
+            ("items", "القطع المباعة (الشهر)", T.ACCENT_CREDIT, "package"),
+        ]
+        if self.admin:
+            specs += [
+                ("cogs", "تكلفة البضاعة (الشهر)", T.ACCENT_COST, "wallet"),
+                ("profit", "صافي الربح (الشهر)", T.ACCENT_PROFIT, "chart-line"),
+                ("returns", "المرتجعات (الشهر)", T.ACCENT_RETURNS, "rotate-ccw"),
+                ("receivables", "ليك عند العملاء", T.INFO, "users"),
+                ("payables", "عليك للتجار", T.ACCENT_DEBTS, "hand-coins"),
+            ]
+        cols = 4 if len(specs) > 4 else len(specs)
+        for i, (key, title, color, ic) in enumerate(specs):
+            c = StatCard(title, color, ic)
+            self.cards[key] = c
+            kpi_grid.addWidget(c, i // cols, i % cols)
+        root.addLayout(kpi_grid)
+
+        # Bottom tables
+        bottom = QHBoxLayout()
+        bottom.setSpacing(16)
+
+        c1 = Card()
+        l1 = QVBoxLayout(c1)
+        l1.setContentsMargins(18, 16, 18, 16)
+        l1.setSpacing(10)
+        l1.addWidget(section_label("تنبيهات المخزون (كمية 5 أو أقل)", "triangle-alert", T.WARNING))
+        self.low = make_table(["الموديل", "اللون", "المقاس", "الكمية"])
+        self.low_empty = EmptyState("المخزون ممتاز — لا توجد نواقص حالياً", "circle-check")
+        l1.addWidget(self.low, 1)
+        l1.addWidget(self.low_empty)
+        bottom.addWidget(c1, 3)
+
+        if self.admin:
+            c2 = Card()
+            l2 = QVBoxLayout(c2)
+            l2.setContentsMargins(18, 16, 18, 16)
+            l2.setSpacing(10)
+            l2.addWidget(section_label("المبيعات حسب الموظف (الشهر)", "users", T.PRIMARY_BLUE))
+            self.emp = make_table(["الموظف", "عدد الفواتير", "المبيعات"])
+            self.emp_empty = EmptyState("لا توجد مبيعات مسجلة هذا الشهر", "inbox")
+            l2.addWidget(self.emp, 1)
+            l2.addWidget(self.emp_empty)
+            bottom.addWidget(c2, 2)
+        root.addLayout(bottom, 1)
+
         self._clock_timer = QTimer(self)
         self._clock_timer.timeout.connect(self.update_clock)
         self._clock_timer.start(1000)
         self.update_clock()
-        self.ded_banner = QFrame()
-        self.ded_banner.setStyleSheet("background:#FFF4E5;border:1px solid #FFD599;border-radius:12px;")
-        dlay = QHBoxLayout(self.ded_banner)
-        dlay.setContentsMargins(14, 10, 14, 10)
-        dlbl = QLabel("🕙 الساعة 10 مساءً أو بعدها: يرجى إدخال الخصم اليومي من الربح (إيجار / كهرباء / جمعية ...)")
-        dlbl.setStyleSheet("color:#B25E09;font-weight:bold;")
-        dbtn = btn("💸 إدخال الخصم الآن")
-        bind(dbtn, self.open_daily_deduction)
-        dlay.addWidget(dlbl, 1)
-        dlay.addWidget(dbtn)
-        self.ded_banner.setVisible(False)
-        lay.addWidget(self.ded_banner)
-        self.fu_banner = QFrame()
-        self.fu_banner.setStyleSheet("background:#E8F4FD;border:1px solid #90CAF9;border-radius:12px;")
-        flay = QHBoxLayout(self.fu_banner)
-        flay.setContentsMargins(14, 10, 14, 10)
-        self.fu_lbl = QLabel()
-        self.fu_lbl.setStyleSheet("color:#0D47A1;font-weight:bold;")
-        fbtn = btn("💬 إرسال رسائل المتابعة")
-        bind(fbtn, self.open_followups)
-        flay.addWidget(self.fu_lbl, 1)
-        flay.addWidget(fbtn)
-        self.fu_banner.setVisible(False)
-        lay.addWidget(self.fu_banner)
-        self.rent_banner = QLabel()
-        self.rent_banner.setVisible(False)
-        lay.addWidget(self.rent_banner)
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        specs = [("today", "مبيعات اليوم", "#FF2E63"), ("month", "مبيعات الشهر", "#6C5CE7"),
-                 ("shipping", "الشحن (الشهر)", "#636E72"), ("items", "القطع المباعة (الشهر)", "#0984E3")]
-        if self.admin:
-            specs += [("profit", "صافي الربح (الشهر)", "#00C896"), ("returns", "المرتجعات (الشهر)", "#FF8A00")]
-        self.cards = {}
-        for key, title, color in specs:
-            c = StatCard(title, color)
-            self.cards[key] = c
-            row.addWidget(c)
-        lay.addLayout(row)
-        if self.admin:
-            drow = QHBoxLayout()
-            drow.setSpacing(14)
-            for key, title, color in (
-                ("payables", "عليك للتجار", "#FF2E63"),
-                ("receivables", "ليك عند العملاء", "#0984E3"),
-            ):
-                c = StatCard(title, color)
-                self.cards[key] = c
-                drow.addWidget(c)
-            lay.addLayout(drow)
-        bottom = QHBoxLayout()
-        bottom.setSpacing(16)
-        c1 = Card()
-        l1 = QVBoxLayout(c1)
-        l1.setContentsMargins(16, 16, 16, 16)
-        l1.addWidget(QLabel("<b>⚠️ تنبيهات المخزون (كمية 5 أو أقل)</b>"))
-        self.low = make_table(["الموديل", "اللون", "المقاس", "الكمية"])
-        l1.addWidget(self.low)
-        bottom.addWidget(c1, 3)
-        if self.admin:
-            c2 = Card()
-            l2 = QVBoxLayout(c2)
-            l2.setContentsMargins(16, 16, 16, 16)
-            l2.addWidget(QLabel("<b>🏆 المبيعات حسب الموظف (الشهر)</b>"))
-            self.emp = make_table(["الموظف", "عدد الفواتير", "المبيعات"])
-            l2.addWidget(self.emp)
-            bottom.addWidget(c2, 2)
-        lay.addLayout(bottom, 1)
+
         self._alert_timer = QTimer(self)
         self._alert_timer.timeout.connect(self.check_daily_alert)
         self._alert_timer.start(60_000)
@@ -149,24 +186,34 @@ class Dashboard(QWidget):
         self.cards["shipping"].set(money(rm["shipping"]))
         self.cards["items"].set(str(rm["items_sold"]))
         if self.admin:
+            self.cards["cogs"].set(money(rm["cogs"]))
             self.cards["profit"].set(money(rm["net_profit"]), danger=rm["net_profit"] < 0)
             self.cards["returns"].set(money(rm["returns"]))
             debts = services.debts_summary()
             self.cards["payables"].set(money(debts["payables"]))
             self.cards["receivables"].set(money(debts["receivables"]))
-            fill(self.emp, [(n, v[0], money(v[1])) for n, v in rm["by_emp"]])
-        fill(self.low, [(x["name"], x["color"], x["size"], x["qty"]) for x in services.low_stock()])
+            emp_rows = [(n, v[0], money(v[1])) for n, v in rm["by_emp"]]
+            fill(self.emp, emp_rows)
+            self.emp.setVisible(bool(emp_rows))
+            self.emp_empty.setVisible(not emp_rows)
+
+        low_rows = [(x["name"], x["color"], x["size"], x["qty"]) for x in services.low_stock()]
+        fill(self.low, low_rows)
+        self.low.setVisible(bool(low_rows))
+        self.low_empty.setVisible(not low_rows)
+
         rem = services.rent_reminder(today) if self.admin else None
         if rem:
             d = rem["days_left"]
             amt = f" ({money(rem['amount'])})" if rem["amount"] > 0 else ""
             if d == 0:
-                self.rent_banner.setText(f"🔔 النهاردة معاد الدفع — الإيجار الشهري{amt}")
-                self.rent_banner.setStyleSheet("background:#FFE5EA;color:#D6254F;border:1px solid #FF9DB3;border-radius:12px;padding:10px 14px;font-weight:bold;")
+                self.rent_banner.set_state(f"النهاردة معاد الدفع — الإيجار الشهري{amt}", "danger", "bell")
             else:
-                self.rent_banner.setText(f"🔔 تذكير الإيجار: باقي {d} يوم على معاد الدفع ({rem['due'].strftime('%Y-%m-%d')}){amt}")
-                bg, fg, bd = ("#FFF4E5", "#B25E09", "#FFD599") if d <= 3 else ("#EEF0F8", "#1F2330", "#DDE0EA")
-                self.rent_banner.setStyleSheet(f"background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:10px 14px;font-weight:bold;")
+                tone = "warning" if d <= 3 else "neutral"
+                self.rent_banner.set_state(
+                    f"تذكير الإيجار: باقي {d} يوم على معاد الدفع ({rem['due'].strftime('%Y-%m-%d')}){amt}",
+                    tone, "calendar-days",
+                )
             self.rent_banner.setVisible(True)
         else:
             self.rent_banner.setVisible(False)
@@ -177,7 +224,10 @@ class Dashboard(QWidget):
         services.process_auto_followups(self.user.id, 12)
         due = services.due_followups(12)
         if due:
-            self.fu_lbl.setText(f"💬 يوجد {len(due)} عميل مرّ 12 ساعة على استلامهم الفاتورة — جاهزون لرسالة متابعة الرضا والطلبات")
+            self.fu_banner.set_state(
+                f"يوجد {len(due)} عميل مرّ 12 ساعة على استلامهم الفاتورة — جاهزون لرسالة متابعة الرضا والطلبات",
+                "info", "message-circle",
+            )
             self.fu_banner.setVisible(True)
         else:
             self.fu_banner.setVisible(False)
@@ -189,21 +239,22 @@ class Dashboard(QWidget):
                   "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
         h = now.hour % 12 or 12
         ampm = "ص" if now.hour < 12 else "م"
-        self.clock_lbl.setText(f"🕒 {h:02d}:{now.minute:02d}:{now.second:02d} {ampm}")
+        self.clock_lbl.setText(f"{h:02d}:{now.minute:02d}:{now.second:02d} {ampm}")
         self.date_lbl.setText(f"{days[now.weekday()]}، {now.day} {months[now.month - 1]} {now.year}")
 
     def open_calendar(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle("📅 النتيجة")
-        dlg.setMinimumSize(400, 340)
+        dlg.setWindowTitle("النتيجة")
+        dlg.setMinimumSize(420, 350)
         lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(16, 16, 16, 16)
         cal = QCalendarWidget()
         cal.setLocale(QLocale(QLocale.Arabic, QLocale.Egypt))
         cal.setGridVisible(True)
         cal.setStyleSheet(
-            "QCalendarWidget QWidget#qt_calendar_navigationbar{background:#FF2E63;color:white;border-radius:8px;}"
+            f"QCalendarWidget QWidget#qt_calendar_navigationbar{{background:{T.GRAD_PRIMARY};color:white;border-radius:10px;}}"
             "QCalendarWidget QToolButton{color:white;font-weight:bold;background:transparent;padding:6px;}"
-            "QCalendarWidget QAbstractItemView:enabled{selection-background-color:#FF2E63;selection-color:white;}"
+            f"QCalendarWidget QAbstractItemView:enabled{{selection-background-color:{T.PRIMARY_BLUE};selection-color:white;}}"
         )
         lay.addWidget(cal)
         close_btn = btn("إغلاق", "flat2")
@@ -235,21 +286,22 @@ class SizeChip(QFrame):
         self.vid, self.uid, self.on_empty = v.id, uid, on_empty
         self.setObjectName("chip")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 4, 8, 4)
-        lay.setSpacing(4)
+        lay.setContentsMargins(10, 5, 10, 5)
+        lay.setSpacing(6)
         lbl = QLabel(f"مقاس {v.size}")
-        lbl.setMinimumWidth(56)
+        lbl.setMinimumWidth(58)
+        lbl.setStyleSheet(f"font-weight:600;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         self.spin = QSpinBox()
         self.spin.setRange(0, 99999)
         self.spin.setButtonSymbols(QSpinBox.NoButtons)
         self.spin.setAlignment(Qt.AlignCenter)
-        self.spin.setFixedWidth(64)
+        self.spin.setFixedWidth(58)
         self.spin.setKeyboardTracking(False)
         self.spin.setValue(v.qty)
-        minus, plus, rm = btn("−", "mini"), btn("+", "mini"), btn("🗑", "mini")
-        for b in (minus, plus, rm):
-            b.setFixedSize(28, 28)
-        minus.clicked.connect(lambda *_: self.spin.setValue(self.spin.value() - 1))
+        minus = icon_btn("minus", "تقليل", "mini", 28)
+        plus = icon_btn("plus", "زيادة", "mini", 28)
+        rm = icon_btn("trash-2", "حذف المقاس", "danger", 28, T.DANGER_DARK)
+        minus.clicked.connect(lambda *_: self.spin.setValue(max(0, self.spin.value() - 1)))
         plus.clicked.connect(lambda *_: self.spin.setValue(self.spin.value() + 1))
         rm.clicked.connect(lambda *_: on_delete(self.vid, v.size))
         for w in (lbl, minus, self.spin, plus, rm):
@@ -258,7 +310,7 @@ class SizeChip(QFrame):
         self.paint(v.qty)
 
     def paint(self, q):
-        bg, bd = ("#FFE5EA", "#FF9DB3") if q <= LOW_STOCK else ("#F6F7FB", "#E3E5EE")
+        bg, bd = (T.DANGER_LIGHT, "#FECDD3") if q <= LOW_STOCK else (T.BG_MAIN, T.BORDER)
         self.setStyleSheet(f"QFrame#chip{{background:{bg};border:1px solid {bd};border-radius:10px;}}")
 
     @safe
@@ -278,47 +330,65 @@ class ProductCard(Card):
         root = QHBoxLayout(self)
         root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(18)
+
         left = QVBoxLayout()
+        left.setSpacing(8)
         img = QLabel()
-        img.setPixmap(pixmap_for(product.image, 130))
-        img.setFixedSize(130, 130)
-        chg = btn("تغيير الصورة", "flat2")
+        img.setPixmap(pixmap_for(product.image, 128))
+        img.setFixedSize(128, 128)
+        img.setAlignment(Qt.AlignCenter)
+        img.setStyleSheet(f"background:{T.BG_MAIN};border:1px solid {T.BORDER};border-radius:14px;")
+        chg = btn("تغيير الصورة", "flat2", icon_name="image", icon_size=14)
         bind(chg, self.change_image)
         left.addWidget(img)
         left.addWidget(chg)
         left.addStretch()
         root.addLayout(left)
+
         right = QVBoxLayout()
+        right.setSpacing(10)
         head = QHBoxLayout()
+        head.setSpacing(10)
         name = QLabel(product.name)
-        name.setStyleSheet("font-size:18px;font-weight:bold;")
+        name.setStyleSheet(f"font-size:18px;font-weight:bold;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         price = f"البيع: {money(product.selling_price)}"
         if admin:
             price += f"  |  الشراء: {money(product.purchase_price)}"
         total = sum(v.qty for v in product.variants)
         head.addWidget(name)
         head.addWidget(muted(price))
-        head.addWidget(muted(f"إجمالي القطع: {total}"))
+        tot_badge = QLabel(f"إجمالي: {total}")
+        tot_badge.setStyleSheet(
+            f"background:{T.BG_SECONDARY};color:{T.PRIMARY_BLUE};border-radius:10px;"
+            "padding:3px 10px;font-size:12px;font-weight:bold;border:none;"
+        )
+        head.addWidget(tot_badge)
         head.addStretch()
-        e, a = btn("✏️ تعديل", "flat2"), btn("➕ ألوان / مقاسات", "flat2")
+        e = btn("تعديل", "flat2", icon_name="pencil", icon_size=14)
+        a = btn("ألوان / مقاسات", "flat2", icon_name="plus", icon_size=14)
         bind(e, self.edit)
         bind(a, self.add_stock)
         head.addWidget(e)
         head.addWidget(a)
         if admin:
-            d = btn("حذف الموديل", "danger")
+            d = btn("حذف الموديل", "danger", icon_name="trash-2", icon_size=14)
             bind(d, self.delete)
             head.addWidget(d)
         right.addLayout(head)
+
         by_color = {}
         for v in product.variants:
             by_color.setdefault(v.color, []).append(v)
         if not by_color:
-            right.addWidget(muted("لا توجد كميات - استخدم «ألوان / مقاسات» لإضافتها"))
+            right.addWidget(muted("لا توجد كميات — استخدم «ألوان / مقاسات» لإضافتها"))
         for color in COLORS:
             if color not in by_color:
                 continue
-            h = QLabel(f"<span style='color:{COLOR_HEX[color]};font-size:18px'>●</span> <b>{color}</b>")
+            h = QLabel(
+                f"<span style='color:{COLOR_HEX[color]};font-size:16px'>●</span> "
+                f"<b style='color:{T.TEXT_PRIMARY};'>{color}</b>"
+            )
+            h.setStyleSheet("border:none;background:transparent;")
             right.addWidget(h)
             grid = QGridLayout()
             grid.setSpacing(8)
@@ -331,7 +401,6 @@ class ProductCard(Card):
 
     @safe
     def change_image(self):
-        from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(self, "اختر صورة", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)")
         if path:
             services.set_image(self.user.id, self.p.id, path)
@@ -362,14 +431,14 @@ class InventoryPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
-        lay = page_layout(self, "المخزون")
+        lay = page_layout(self, "المخزون", "إدارة الموديلات والألوان والمقاسات والكميات المتاحة")
         bar = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("🔍 ابحث باسم الموديل...")
+        bar.setSpacing(12)
+        self.search = search_input("ابحث باسم الموديل...")
         self.search.textChanged.connect(lambda *_: self.refresh())
         bar.addWidget(self.search, 1)
         if user.role == ROLE_ADMIN:
-            add = btn("➕ إضافة موديل جديد")
+            add = btn("إضافة موديل جديد", "primary", icon_name="plus")
             bind(add, self.add)
             bar.addWidget(add)
         lay.addLayout(bar)
@@ -386,12 +455,13 @@ class InventoryPage(QWidget):
         body = QWidget()
         body.setObjectName("page")
         v = QVBoxLayout(body)
+        v.setContentsMargins(0, 0, 4, 0)
         v.setSpacing(14)
         prods = services.list_products(self.search.text())
         for p in prods:
             v.addWidget(ProductCard(p, self.user, self.refresh))
         if not prods:
-            v.addWidget(muted("لا توجد موديلات. أضف أول موديل من الزر بالأعلى."))
+            v.addWidget(EmptyState("لا توجد موديلات مطابقة حالياً — أضف أول موديل من الزر بالأعلى", "package"))
         v.addStretch()
         self.scroll.setWidget(body)
 
@@ -403,41 +473,51 @@ class POSPage(QWidget):
         self.user, self.cart, self.products, self.cur = user, [], {}, None
         self.setObjectName("page")
         root = QHBoxLayout(self)
-        root.setContentsMargins(24, 24, 24, 24)
+        root.setContentsMargins(24, 22, 24, 22)
         root.setSpacing(16)
-        # ---- products card
+
+        # ---- RIGHT PANEL (in RTL): Products
         pc = Card()
         pl = QVBoxLayout(pc)
-        pl.setContentsMargins(16, 16, 16, 16)
-        pl.addWidget(title_label("نقطة البيع"))
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("🔍 ابحث باسم الموديل...")
+        pl.setContentsMargins(18, 18, 18, 18)
+        pl.setSpacing(12)
+        pl.addWidget(section_label("نقطة البيع — اختيار المنتجات", "shopping-cart", T.PRIMARY_BLUE))
+        self.search = search_input("ابحث باسم الموديل...")
         self.search.textChanged.connect(lambda *_: self.load_products())
         pl.addWidget(self.search)
         self.plist = QListWidget()
         self.plist.setViewMode(QListView.IconMode)
-        self.plist.setIconSize(QSize(100, 100))
-        self.plist.setGridSize(QSize(140, 175))
+        self.plist.setIconSize(QSize(96, 96))
+        self.plist.setGridSize(QSize(148, 180))
         self.plist.setResizeMode(QListView.Adjust)
         self.plist.setMovement(QListView.Static)
         self.plist.setWordWrap(True)
         self.plist.setSpacing(4)
         self.plist.currentItemChanged.connect(lambda *_: self.select_product())
         pl.addWidget(self.plist, 1)
-        sel = QHBoxLayout()
+
+        sel_card = QFrame()
+        sel_card.setObjectName("profileCard")
+        sel = QHBoxLayout(sel_card)
+        sel.setContentsMargins(12, 12, 12, 12)
+        sel.setSpacing(12)
         self.img = QLabel()
-        self.img.setFixedSize(110, 110)
-        self.img.setPixmap(pixmap_for(None, 110))
+        self.img.setFixedSize(96, 96)
+        self.img.setAlignment(Qt.AlignCenter)
+        self.img.setStyleSheet(f"background:{T.BG_CARD};border:1px solid {T.BORDER};border-radius:12px;")
+        self.img.setPixmap(pixmap_for(None, 92))
         sel.addWidget(self.img)
+
         form = QGridLayout()
+        form.setSpacing(8)
         self.pname = QLabel("اختر موديلاً")
-        self.pname.setStyleSheet("font-weight:bold;font-size:16px;")
+        self.pname.setStyleSheet(f"font-weight:bold;font-size:15px;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         self.color, self.size = QComboBox(), QComboBox()
         self.qty = QSpinBox()
         self.qty.setRange(1, 1)
         self.color.currentIndexChanged.connect(lambda *_: self.on_color())
         self.size.currentIndexChanged.connect(lambda *_: self.on_size())
-        self.add_btn = btn("➕ أضف للفاتورة")
+        self.add_btn = btn("أضف للفاتورة", "primary", icon_name="plus")
         bind(self.add_btn, self.add_to_cart)
         form.addWidget(self.pname, 0, 0, 1, 4)
         form.addWidget(QLabel("اللون"), 1, 0)
@@ -448,22 +528,32 @@ class POSPage(QWidget):
         form.addWidget(self.qty, 2, 1)
         form.addWidget(self.add_btn, 2, 2, 1, 2)
         sel.addLayout(form, 1)
-        pl.addLayout(sel)
+        pl.addWidget(sel_card)
         root.addWidget(pc, 5)
-        # ---- invoice card
+
+        # ---- LEFT PANEL (in RTL): Current Invoice
         ic = Card()
         il = QVBoxLayout(ic)
-        il.setContentsMargins(16, 16, 16, 16)
+        il.setContentsMargins(18, 18, 18, 18)
+        il.setSpacing(12)
         inv_head = QHBoxLayout()
-        inv_head.addWidget(QLabel("<b>🧾 الفاتورة الحالية</b>"))
+        inv_head.addWidget(section_label("الفاتورة الحالية", "receipt-text", T.ELECTRIC_PURPLE))
         inv_head.addStretch()
-        inv_head.addWidget(muted(f"البائع: {user.name}"))
+        seller_badge = QLabel(f"البائع: {user.name}")
+        seller_badge.setStyleSheet(
+            f"background:{T.BG_SECONDARY};color:{T.DEEP_INDIGO};border-radius:10px;"
+            "padding:4px 10px;font-size:12px;font-weight:bold;border:none;"
+        )
+        inv_head.addWidget(seller_badge)
         il.addLayout(inv_head)
+
         self.table = make_table(["الموديل", "اللون", "المقاس", "الكمية", "الإجمالي", ""])
-        self.table.setColumnWidth(5, 50)
+        self.table.setColumnWidth(5, 48)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
         il.addWidget(self.table, 1)
+
         g = QGridLayout()
+        g.setSpacing(8)
         self.discount, self.shipping, self.paid = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
         for sp in (self.discount, self.shipping, self.paid):
             sp.setRange(0, 10_000_000)
@@ -473,10 +563,11 @@ class POSPage(QWidget):
         self.pay.currentTextChanged.connect(lambda *_: self.on_payment_changed())
         self.paid_lbl = QLabel("المدفوع")
         self.rem_lbl = QLabel("")
-        self.rem_lbl.setStyleSheet("color:#D6254F;font-weight:bold;")
+        self.rem_lbl.setStyleSheet(f"color:{T.DANGER_DARK};font-weight:bold;")
         self.cname, self.wa = QLineEdit(), QLineEdit()
         self.cname.setPlaceholderText("اسم العميل")
         self.wa.setPlaceholderText("رقم واتساب العميل")
+        self.wa.textChanged.connect(lambda *_: self.on_wa_changed())
         g.addWidget(QLabel("الخصم"), 0, 0)
         g.addWidget(self.discount, 0, 1)
         g.addWidget(QLabel("الشحن"), 0, 2)
@@ -489,15 +580,41 @@ class POSPage(QWidget):
         g.addWidget(self.cname, 3, 0, 1, 2)
         g.addWidget(self.wa, 3, 2, 1, 2)
         il.addLayout(g)
+
+        loy_row = QHBoxLayout()
+        self.loyalty_lbl = QLabel("")
+        self.loyalty_lbl.setStyleSheet(f"color:{T.PRIMARY_BLUE};font-size:12px;font-weight:bold;")
+        self.use_loyalty = QCheckBox("تطبيق خصم الولاء 20% (-100 نقطة)")
+        self.use_loyalty.setStyleSheet(f"color:{T.SUCCESS_DARK};font-weight:bold;")
+        self.use_loyalty.toggled.connect(lambda *_: self.totals())
+        self.loyalty_lbl.setVisible(False)
+        self.use_loyalty.setVisible(False)
+        loy_row.addWidget(self.loyalty_lbl)
+        loy_row.addStretch()
+        loy_row.addWidget(self.use_loyalty)
+        il.addLayout(loy_row)
+
+        tot_box = QFrame()
+        tot_box.setObjectName("totalCard")
+        tlay = QHBoxLayout(tot_box)
+        tlay.setContentsMargins(14, 10, 14, 10)
         self.sub_lbl = QLabel()
+        self.sub_lbl.setStyleSheet(f"color:{T.TEXT_SECONDARY};font-weight:600;border:none;background:transparent;")
         self.total_lbl = QLabel()
-        self.total_lbl.setStyleSheet("font-size:22px;font-weight:bold;color:#FF2E63;")
-        il.addWidget(self.sub_lbl)
-        il.addWidget(self.total_lbl)
+        self.total_lbl.setStyleSheet(
+            f"font-size:20px;font-weight:bold;color:{T.PRIMARY_BLUE};border:none;background:transparent;"
+        )
+        tlay.addWidget(self.sub_lbl)
+        tlay.addStretch()
+        tlay.addWidget(self.total_lbl)
+        il.addWidget(tot_box)
+
         row = QHBoxLayout()
-        clear = btn("مسح", "flat2")
+        row.setSpacing(10)
+        clear = btn("مسح الفاتورة", "flat2", icon_name="trash-2")
         bind(clear, self.clear)
-        done = btn("✅ إتمام البيع")
+        done = btn("إتمام البيع", "primary", icon_name="circle-check", icon_size=18)
+        done.setMinimumHeight(44)
         bind(done, self.complete)
         row.addWidget(clear)
         row.addWidget(done, 1)
@@ -525,8 +642,10 @@ class POSPage(QWidget):
         for p in services.list_products(self.search.text()):
             self.products[p.id] = p
             total = sum(v.qty for v in p.variants)
-            it = QListWidgetItem(QIcon(pixmap_for(p.image, 100)),
-                                 f"{p.name}\n{money(p.selling_price)}" + ("  (نفد)" if total <= 0 else ""))
+            it = QListWidgetItem(
+                QIcon(pixmap_for(p.image, 96)),
+                f"{p.name}\n{money(p.selling_price)}" + ("  (نفد)" if total <= 0 else ""),
+            )
             it.setData(Qt.UserRole, p.id)
             self.plist.addItem(it)
             if p.id == keep:
@@ -537,7 +656,7 @@ class POSPage(QWidget):
     def select_product(self):
         it = self.plist.currentItem()
         self.cur = self.products.get(it.data(Qt.UserRole)) if it else None
-        self.img.setPixmap(pixmap_for(self.cur.image if self.cur else None, 110))
+        self.img.setPixmap(pixmap_for(self.cur.image if self.cur else None, 92))
         self.pname.setText(self.cur.name if self.cur else "اختر موديلاً")
         self.fill_colors()
 
@@ -592,7 +711,7 @@ class POSPage(QWidget):
         fill(self.table, [(c["name"], c["color"], c["size"], c["qty"], money(c["price"] * c["qty"]), "")
                           for c in self.cart])
         for r in range(len(self.cart)):
-            b = btn("✕", "danger")
+            b = icon_btn("circle-x", "إزالة الصنف", "danger", 30, T.DANGER_DARK)
             b.clicked.connect(lambda *_, i=r: self.remove(i))
             self.table.setCellWidget(r, 5, b)
         self.totals()
@@ -601,6 +720,27 @@ class POSPage(QWidget):
         del self.cart[i]
         self.render_cart()
         self.fill_colors()
+
+    def on_wa_changed(self):
+        info_loy = services.get_customer_loyalty(self.wa.text())
+        if not info_loy["whatsapp"]:
+            self.loyalty_lbl.setVisible(False)
+            self.use_loyalty.setChecked(False)
+            self.use_loyalty.setVisible(False)
+            return
+        if info_loy["name"] and not self.cname.text().strip():
+            self.cname.setText(info_loy["name"])
+        pts = info_loy["points"]
+        if info_loy["can_redeem"]:
+            self.loyalty_lbl.setText(f"نقاط العميل: {pts} نقطة — مؤهل لخصم 20%!")
+            self.loyalty_lbl.setStyleSheet(f"color:{T.SUCCESS_DARK};font-size:12px;font-weight:bold;")
+            self.use_loyalty.setVisible(True)
+        else:
+            self.loyalty_lbl.setText(f"نقاط العميل: {pts} / 100 نقطة")
+            self.loyalty_lbl.setStyleSheet(f"color:{T.PRIMARY_BLUE};font-size:12px;font-weight:600;")
+            self.use_loyalty.setChecked(False)
+            self.use_loyalty.setVisible(False)
+        self.loyalty_lbl.setVisible(True)
 
     def on_payment_changed(self):
         deferred = self.pay.currentText() == "آجل / جزء منه"
@@ -613,8 +753,10 @@ class POSPage(QWidget):
 
     def totals(self):
         sub = self.subtotal()
-        total = sub - self.discount.value() + self.shipping.value()
-        self.sub_lbl.setText(f"الإجمالي الفرعي: {money(sub)}")
+        loy_disc = round(sub * LOYALTY_DISCOUNT_PCT, 2) if self.use_loyalty.isChecked() else 0.0
+        eff_disc = min(sub, self.discount.value() + loy_disc)
+        total = sub - eff_disc + self.shipping.value()
+        self.sub_lbl.setText(f"الفرعي: {money(sub)}")
         self.total_lbl.setText(f"الإجمالي: {money(total)}")
         if self.pay.currentText() == "آجل / جزء منه":
             rem = max(0.0, total - self.paid.value())
@@ -625,6 +767,7 @@ class POSPage(QWidget):
         self.discount.setValue(0)
         self.shipping.setValue(0)
         self.paid.setValue(0)
+        self.use_loyalty.setChecked(False)
         self.cname.clear()
         self.wa.clear()
         self.render_cart()
@@ -634,9 +777,23 @@ class POSPage(QWidget):
     def complete(self):
         items = [(c["pid"], c["color"], c["size"], c["qty"]) for c in self.cart]
         paid = self.paid.value() if self.pay.currentText() == "آجل / جزء منه" else None
-        iid = services.create_sale(self.user.id, items, self.discount.value(), self.shipping.value(),
-                                   self.pay.currentText(), self.cname.text(), self.wa.text(), paid)
+        used_loy = self.use_loyalty.isChecked()
+        loy_disc = round(self.subtotal() * LOYALTY_DISCOUNT_PCT, 2) if used_loy else 0.0
+        iid = services.create_sale(
+            self.user.id, items, self.discount.value(), self.shipping.value(),
+            self.pay.currentText(), self.cname.text(), self.wa.text(), paid,
+            use_loyalty_discount=used_loy,
+        )
         inv = services.get_invoice(iid)
+        if inv.get("whatsapp") and (used_loy or inv.get("loyalty_points", 0) >= 100):
+            try:
+                services.send_whatsapp_api(
+                    inv["whatsapp"],
+                    services.loyalty_whatsapp_message(inv["customer"], inv["loyalty_points"],
+                                                      redeemed=used_loy, discount_amount=loy_disc),
+                )
+            except Exception:
+                pass
         self.clear()
         self.load_products()
-        InvoiceDialog(inv, self).exec()
+        InvoiceDialog(inv, self, loyalty_redeemed=used_loy, loyalty_disc=loy_disc).exec()

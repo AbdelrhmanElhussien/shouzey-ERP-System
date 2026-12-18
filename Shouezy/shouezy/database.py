@@ -165,6 +165,15 @@ class DailyDeduction(Base):
     user = relationship("User")
 
 
+class CustomerLoyalty(Base):
+    __tablename__ = "customer_loyalty"
+    id = Column(Integer, primary_key=True)
+    whatsapp = Column(String(30), unique=True, nullable=False)
+    name = Column(String(150))
+    points = Column(Integer, default=0, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now)
+
+
 @contextmanager
 def session_scope():
     s = SessionLocal()

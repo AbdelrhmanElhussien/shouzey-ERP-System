@@ -1,14 +1,16 @@
-"""Main window with the right-hand scrolling sidebar."""
-from PySide6.QtCore import Qt, Signal
+"""Main window with Modern Light Neon right-hand sidebar."""
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import services
 from ..config import ROLE_ADMIN, ROLE_LABELS
+from . import theme as T
 from .dialogs import UserDialog
+from .icons import get_icon, icon_pixmap
 from .pages_a import Dashboard, InventoryPage, POSPage
-from .pages_b import (ActivityPage, EmployeesPage, ExpensesPage, ReportsPage, SalesPage, SettingsPage)
+from .pages_b import ActivityPage, EmployeesPage, ExpensesPage, ReportsPage, SalesPage, SettingsPage
 from .pages_debts import MerchantDebtsPage
 from .widgets import ask, safe
 
@@ -20,7 +22,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.user = user
         self.setWindowTitle("Shouezy ERP")
-        self.resize(1360, 820)
+        self.resize(1380, 840)
         root = QWidget()
         h = QHBoxLayout(root)
         h.setContentsMargins(0, 0, 0, 0)
@@ -29,86 +31,144 @@ class MainWindow(QMainWindow):
         h.addWidget(self.build_sidebar())  # first widget = right side in RTL
         h.addWidget(self.stack, 1)
         self.setCentralWidget(root)
-        self.pages = []
+        self.pages = []  # list of (button, icon_name)
+        self._inner_pages = []
         admin = user.role == ROLE_ADMIN
         dash = Dashboard(user)
         dash.data_reset.connect(self.on_data_reset)
-        defs = [("📊  لوحة التحكم", dash, False), ("🛒  نقطة البيع", POSPage(user), False),
-                ("👟  المخزون", InventoryPage(user), False), ("🧾  الفواتير والمرتجعات", SalesPage(user), False),
-                ("💸  المصروفات", ExpensesPage(user), True), ("📒  ديون التجار", MerchantDebtsPage(user), True),
-                ("📈  التقارير والأرباح", ReportsPage(user), True), ("👥  الموظفون", EmployeesPage(user), True),
-                ("📝  سجل النشاط", ActivityPage(user), True),
-                ("⚙️  الإعدادات", SettingsPage(user, self.update_logo, QApplication.quit), True)]
+        defs = [
+            ("layout-dashboard", "لوحة التحكم", dash, False),
+            ("shopping-cart", "نقطة البيع", POSPage(user), False),
+            ("package", "المخزون", InventoryPage(user), False),
+            ("receipt-text", "الفواتير والمرتجعات", SalesPage(user), False),
+            ("wallet", "المصروفات", ExpensesPage(user), True),
+            ("hand-coins", "ديون التجار", MerchantDebtsPage(user), True),
+            ("chart-pie", "التقارير والأرباح", ReportsPage(user), True),
+            ("users", "الموظفون", EmployeesPage(user), True),
+            ("activity", "سجل النشاط", ActivityPage(user), True),
+            ("settings", "الإعدادات", SettingsPage(user, self.update_logo, QApplication.quit), True),
+        ]
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
-        for title, page, admin_only in defs:
+        for icon_name, title, page, admin_only in defs:
             if admin_only and not admin:
                 continue
-            idx = self.stack.addWidget(page)
-            b = QPushButton(title)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setStyleSheet(f"QScrollArea{{background:{T.BG_MAIN};border:none;}}")
+            scroll.setWidget(page)
+            idx = self.stack.addWidget(scroll)
+            self._inner_pages.append(page)
+            b = QPushButton(f"  {title}")
             b.setObjectName("nav")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
+            b.setIconSize(QSize(T.ICON_MD, T.ICON_MD))
             b.clicked.connect(lambda *_, i=idx: self.go(i))
             self.group.addButton(b)
             self.nav_layout.addWidget(b)
-            self.pages.append(b)
+            self.pages.append((b, icon_name))
         self.nav_layout.addStretch()
-        self.pages[0].setChecked(True)
+        self.pages[0][0].setChecked(True)
         self.go(0)
 
     def build_sidebar(self):
         side = QWidget()
         side.setObjectName("sidebar")
-        side.setFixedWidth(260)
+        side.setFixedWidth(T.SIDEBAR_WIDTH)
         v = QVBoxLayout(side)
-        v.setContentsMargins(14, 18, 14, 14)
-        v.setSpacing(10)
+        v.setContentsMargins(16, 20, 16, 16)
+        v.setSpacing(12)
+
         self.logo = QPushButton()
         self.logo.setObjectName("logo")
         self.logo.setCursor(Qt.PointingHandCursor)
-        self.logo.setToolTip("اضغط لتغيير الشعار")
-        self.logo.setMinimumHeight(90)
+        self.logo.setToolTip("اضغط لتغيير شعار المحل")
+        self.logo.setMinimumHeight(76)
         self.logo.clicked.connect(lambda *_: self.pick_logo())
         v.addWidget(self.logo)
-        self.who = QLabel()
-        self.who.setAlignment(Qt.AlignCenter)
-        self.who.setStyleSheet("color:#9A9CAE;")
-        v.addWidget(self.who)
+
+        # User profile card
+        profile = QFrame()
+        profile.setObjectName("profileCard")
+        pl = QHBoxLayout(profile)
+        pl.setContentsMargins(12, 10, 12, 10)
+        pl.setSpacing(10)
+        avatar = QLabel()
+        avatar.setFixedSize(36, 36)
+        avatar.setAlignment(Qt.AlignCenter)
+        avatar.setStyleSheet(f"background:{T.GRAD_PRIMARY};border-radius:18px;border:none;")
+        avatar.setPixmap(icon_pixmap("user-round", T.WHITE, 18))
+        info_col = QVBoxLayout()
+        info_col.setSpacing(1)
+        self.who_name = QLabel()
+        self.who_name.setStyleSheet(f"font-weight:bold;font-size:13px;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
+        self.who_role = QLabel()
+        self.who_role.setStyleSheet(f"font-size:11px;color:{T.TEXT_SECONDARY};border:none;background:transparent;")
+        info_col.addWidget(self.who_name)
+        info_col.addWidget(self.who_role)
+        pl.addWidget(avatar)
+        pl.addLayout(info_col, 1)
+        v.addWidget(profile)
+
+        # Scrollable nav list
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         box = QWidget()
         box.setObjectName("navbox")
         self.nav_layout = QVBoxLayout(box)
-        self.nav_layout.setContentsMargins(0, 0, 0, 0)
+        self.nav_layout.setContentsMargins(0, 4, 0, 4)
         self.nav_layout.setSpacing(4)
         scroll.setWidget(box)
         v.addWidget(scroll, 1)
-        for text, fn in (("👤  تعديل حسابي", self.edit_me), ("🚪  تسجيل الخروج", self.logout),
-                         ("⛔  إغلاق البرنامج", self.quit_app)):
-            b = QPushButton(text)
-            b.setObjectName("sidebtn")
+
+        # Separator
+        sep = QFrame()
+        sep.setFrameShape(QFrame.HLine)
+        sep.setStyleSheet(f"background:{T.BORDER};max-height:1px;border:none;")
+        v.addWidget(sep)
+
+        for text, icon_name, fn, obj_name, col in (
+            ("تعديل حسابي", "user-round", self.edit_me, "sidebtn", T.PRIMARY_BLUE),
+            ("تسجيل الخروج", "log-out", self.logout, "sidebtn", T.TEXT_SECONDARY),
+            ("إغلاق البرنامج", "power", self.quit_app, "sidebtnDanger", T.DANGER_DARK),
+        ):
+            b = QPushButton(f"  {text}")
+            b.setObjectName(obj_name)
+            b.setIcon(get_icon(icon_name, col, 17))
+            b.setIconSize(QSize(17, 17))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda *_, f=fn: f())
             v.addWidget(b)
+
         self.update_logo()
         self.update_who()
         return side
 
+    def _sync_nav_icons(self):
+        for b, icon_name in self.pages:
+            color = T.WHITE if b.isChecked() else T.DEEP_INDIGO
+            b.setIcon(get_icon(icon_name, color, T.ICON_MD))
+
     def update_who(self):
-        self.who.setText(f"{self.user.name} — {ROLE_LABELS[self.user.role]}")
+        self.who_name.setText(self.user.name)
+        self.who_role.setText(ROLE_LABELS[self.user.role])
 
     def update_logo(self):
         path = services.get_logo_path()
         if path:
             self.logo.setText("")
-            pm = QPixmap(path).scaled(200, 90, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            pm = QPixmap(path).scaled(200, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             self.logo.setIcon(pm)
             self.logo.setIconSize(pm.size())
         else:
-            self.logo.setIcon(QPixmap())
-            self.logo.setText("Shouezy 👠")
+            self.logo.setIcon(get_icon("shopping-cart", T.PRIMARY_BLUE, 26))
+            self.logo.setIconSize(QSize(26, 26))
+            self.logo.setText("  Shouezy ERP")
 
     @safe
     def pick_logo(self):
@@ -118,8 +178,7 @@ class MainWindow(QMainWindow):
             self.update_logo()
 
     def on_data_reset(self):
-        for i in range(self.stack.count()):
-            w = self.stack.widget(i)
+        for w in self._inner_pages:
             if hasattr(w, "clear"):
                 w.clear()
             if hasattr(w, "iid"):
@@ -129,7 +188,8 @@ class MainWindow(QMainWindow):
 
     def go(self, idx):
         self.stack.setCurrentIndex(idx)
-        page = self.stack.widget(idx)
+        self._sync_nav_icons()
+        page = self._inner_pages[idx]
         if hasattr(page, "refresh"):
             page.refresh()
 

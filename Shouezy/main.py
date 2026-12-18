@@ -3,6 +3,7 @@ import logging
 import sys
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 from shouezy.config import LOG_PATH
@@ -18,6 +19,9 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Shouezy")
     app.setLayoutDirection(Qt.RightToLeft)
+    fams = set(QFontDatabase.families())
+    chosen = next((f for f in ("Cairo", "Tajawal", "IBM Plex Sans Arabic", "Segoe UI", "Tahoma", "Arial") if f in fams), "Segoe UI")
+    app.setFont(QFont(chosen, 10))
     app.setStyleSheet(STYLE)
     app.aboutToQuit.connect(auto_backup)
     controller = Controller()
