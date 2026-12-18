@@ -1,4 +1,4 @@
-"""10-second Loading / Splash screen supporting motion-graphics video."""
+"""5-second Loading / Splash screen supporting motion-graphics video."""
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -6,6 +6,8 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from .. import services
+from . import theme as T
+from .icons import icon_pixmap
 
 
 class SplashWindow(QWidget):
@@ -18,7 +20,9 @@ class SplashWindow(QWidget):
         self._done = False
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.SplashScreen | Qt.WindowStaysOnTopHint)
         self.setFixedSize(860, 520)
-        self.setStyleSheet("background:#0E0E12;border-radius:16px;")
+        self.setStyleSheet(
+            f"background:{T.BG_CARD};border:1px solid {T.BORDER};border-radius:{T.RADIUS_XL}px;"
+        )
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -41,20 +45,37 @@ class SplashWindow(QWidget):
             self.player.play()
         else:
             box = QWidget()
+            box.setStyleSheet(
+                f"background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {T.BG_MAIN},stop:1 {T.BG_SECONDARY});"
+                f"border:none;border-top-left-radius:{T.RADIUS_XL}px;border-top-right-radius:{T.RADIUS_XL}px;"
+            )
             v = QVBoxLayout(box)
             v.setAlignment(Qt.AlignCenter)
             v.setSpacing(14)
             logo = QLabel()
             logo.setAlignment(Qt.AlignCenter)
+            logo.setStyleSheet("border:none;background:transparent;")
             lpath = services.get_logo_path()
             if lpath:
                 logo.setPixmap(QPixmap(lpath).scaled(280, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             else:
-                logo.setText("Shouezy 👠")
-                logo.setStyleSheet("color:#FF2E63;font-size:44px;font-weight:bold;")
-            sub = QLabel("جاري تجهيز النظام...")
+                badge = QLabel()
+                badge.setFixedSize(76, 76)
+                badge.setAlignment(Qt.AlignCenter)
+                badge.setStyleSheet(
+                    f"background:{T.GRAD_PRIMARY};border-radius:20px;border:none;"
+                )
+                badge.setPixmap(icon_pixmap("shopping-cart", T.WHITE, 36))
+                v.addWidget(badge, 0, Qt.AlignCenter)
+                logo.setText("Shouezy ERP")
+                logo.setStyleSheet(
+                    f"color:{T.TEXT_PRIMARY};font-size:38px;font-weight:bold;border:none;background:transparent;"
+                )
+            sub = QLabel("نظام إدارة المبيعات والمخزون الذكي — جاري تجهيز النظام...")
             sub.setAlignment(Qt.AlignCenter)
-            sub.setStyleSheet("color:#C9CBD6;font-size:16px;")
+            sub.setStyleSheet(
+                f"color:{T.TEXT_SECONDARY};font-size:15px;font-weight:500;border:none;background:transparent;"
+            )
             v.addWidget(logo)
             v.addWidget(sub)
             lay.addWidget(box, 1)
@@ -65,8 +86,8 @@ class SplashWindow(QWidget):
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(6)
         self.bar.setStyleSheet(
-            "QProgressBar{background:#1E1E27;border:none;border-radius:3px;}"
-            "QProgressBar::chunk{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #FF2E63,stop:1 #FF6B9D);border-radius:3px;}"
+            f"QProgressBar{{background:{T.BG_SECONDARY};border:none;border-radius:3px;}}"
+            f"QProgressBar::chunk{{background:{T.GRAD_PRIMARY};border-radius:3px;}}"
         )
         lay.addWidget(self.bar)
 
