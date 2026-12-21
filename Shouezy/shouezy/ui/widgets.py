@@ -393,8 +393,26 @@ def apply_app_icon(app=None):
         return
     path = services.get_logo_path()
     icon = QIcon()
-    for sz in (32, 48, 64, 128):
+    for sz in (16, 24, 32, 48, 64, 128, 256):
         icon.addPixmap(circular_logo_pixmap(path, sz))
+    # Also write a native multi-size .ico file for reliable Windows taskbar rendering
+    try:
+        from PIL import Image
+        from PySide6.QtCore import QBuffer, QIODevice
+        from ..config import DATA
+        ico_path = DATA / "app_icon.ico"
+        pm = circular_logo_pixmap(path, 256)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        pm.save(buf, "PNG")
+        import io
+        pil_img = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGBA")
+        pil_img.save(ico_path, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        native_icon = QIcon(str(ico_path))
+        if not native_icon.isNull():
+            icon = native_icon
+    except Exception:
+        pass
     inst.setWindowIcon(icon)
     for w in inst.topLevelWidgets():
         w.setWindowIcon(icon)
