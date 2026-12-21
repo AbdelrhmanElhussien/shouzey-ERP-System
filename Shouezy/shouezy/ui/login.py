@@ -6,8 +6,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidg
 from .. import services
 from ..services import ServiceError
 from . import theme as T
-from .icons import get_icon, icon_pixmap
-from .widgets import Card, btn
+from .icons import get_icon
+from .widgets import Card, btn, circular_logo_pixmap
 
 
 class LoginWindow(QWidget):
@@ -35,13 +35,13 @@ class LoginWindow(QWidget):
         logo.setStyleSheet("border:none;background:transparent;")
         path = services.get_logo_path()
         if path:
-            logo.setPixmap(QPixmap(path).scaled(220, 100, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            logo.setPixmap(circular_logo_pixmap(path, 110))
         else:
             badge = QLabel()
-            badge.setFixedSize(64, 64)
+            badge.setFixedSize(76, 76)
             badge.setAlignment(Qt.AlignCenter)
-            badge.setStyleSheet(f"background:{T.GRAD_PRIMARY};border-radius:18px;border:none;")
-            badge.setPixmap(icon_pixmap("shopping-cart", T.WHITE, 30))
+            badge.setStyleSheet("border:none;background:transparent;")
+            badge.setPixmap(circular_logo_pixmap(None, 76))
             v.addWidget(badge, 0, Qt.AlignCenter)
             logo.setText("Shouezy ERP")
             logo.setStyleSheet(f"font-size:30px;font-weight:bold;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
@@ -86,7 +86,7 @@ class LoginWindow(QWidget):
         v.addWidget(self.err)
         v.addWidget(go)
 
-        foot = QLabel("Shouezy ERP — Modern Light Neon Edition")
+        foot = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
         foot.setAlignment(Qt.AlignCenter)
         foot.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:11px;margin-top:8px;border:none;background:transparent;")
         v.addWidget(foot)

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from .. import services
 from . import theme as T
-from .icons import icon_pixmap
+from .widgets import circular_logo_pixmap
 
 
 class SplashWindow(QWidget):
@@ -57,15 +57,13 @@ class SplashWindow(QWidget):
             logo.setStyleSheet("border:none;background:transparent;")
             lpath = services.get_logo_path()
             if lpath:
-                logo.setPixmap(QPixmap(lpath).scaled(280, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                logo.setPixmap(circular_logo_pixmap(lpath, 150))
             else:
                 badge = QLabel()
-                badge.setFixedSize(76, 76)
+                badge.setFixedSize(88, 88)
                 badge.setAlignment(Qt.AlignCenter)
-                badge.setStyleSheet(
-                    f"background:{T.GRAD_PRIMARY};border-radius:20px;border:none;"
-                )
-                badge.setPixmap(icon_pixmap("shopping-cart", T.WHITE, 36))
+                badge.setStyleSheet("border:none;background:transparent;")
+                badge.setPixmap(circular_logo_pixmap(None, 88))
                 v.addWidget(badge, 0, Qt.AlignCenter)
                 logo.setText("Shouezy ERP")
                 logo.setStyleSheet(
@@ -78,6 +76,10 @@ class SplashWindow(QWidget):
             )
             v.addWidget(logo)
             v.addWidget(sub)
+            cp = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+            cp.setAlignment(Qt.AlignCenter)
+            cp.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:12px;margin-top:8px;border:none;background:transparent;")
+            v.addWidget(cp)
             lay.addWidget(box, 1)
 
         self.bar = QProgressBar()

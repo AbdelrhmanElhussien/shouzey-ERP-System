@@ -1,4 +1,4 @@
-"""Global QSS stylesheet built from centralized Modern Light Neon design tokens."""
+"""Global QSS stylesheet built from centralized Modern Blue Purple Light UI tokens."""
 from . import theme as T
 
 STYLE = f"""
@@ -21,7 +21,7 @@ QFrame#card {{
     border-radius: {T.RADIUS_LG}px;
 }}
 QFrame#chip {{
-    background: {T.BG_MAIN};
+    background: {T.BG_SECONDARY};
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_MD}px;
 }}
@@ -30,34 +30,39 @@ QFrame#profileCard {{
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_MD}px;
 }}
+QFrame#sidebarProfile {{
+    background: {T.BG_SIDEBAR_SURFACE};
+    border: 1px solid #243C5C;
+    border-radius: {T.RADIUS_NAV}px;
+}}
 QFrame#totalCard {{
-    background: {T.BG_SECONDARY};
-    border: 1px solid #C7D2FE;
+    background: {T.BG_TABLE_HEADER};
+    border: 1px solid #C7D7FA;
     border-radius: {T.RADIUS_MD}px;
 }}
 
-/* Sidebar (Right side in RTL) */
+/* Dark Navy Sidebar (Right side in RTL) */
 QWidget#sidebar {{
     background: {T.BG_SIDEBAR};
-    border-left: 1px solid {T.BORDER};
+    border-left: 1px solid #1E3350;
 }}
 QWidget#navbox {{
     background: transparent;
 }}
 QPushButton#nav {{
     background: transparent;
-    color: {T.TEXT_PRIMARY};
+    color: #E2E8F0;
     text-align: right;
     padding: 11px 16px;
-    border-radius: {T.RADIUS_MD}px;
+    border-radius: {T.RADIUS_NAV}px;
     font-size: 14px;
     font-weight: 500;
     border: none;
     min-height: 22px;
 }}
 QPushButton#nav:hover {{
-    background: {T.BG_HOVER};
-    color: {T.PRIMARY_BLUE};
+    background: {T.BG_SIDEBAR_HOVER};
+    color: {T.WHITE};
 }}
 QPushButton#nav:checked {{
     background: {T.GRAD_PRIMARY};
@@ -65,44 +70,45 @@ QPushButton#nav:checked {{
     font-weight: bold;
 }}
 QPushButton#sidebtn {{
-    background: {T.BG_CARD};
-    color: {T.TEXT_SECONDARY};
+    background: {T.BG_SIDEBAR_SURFACE};
+    color: #E2E8F0;
     text-align: right;
     padding: 9px 14px;
     border-radius: {T.RADIUS_MD}px;
-    border: 1px solid {T.BORDER};
+    border: 1px solid #243C5C;
     font-size: 13px;
     font-weight: 500;
 }}
 QPushButton#sidebtn:hover {{
-    background: {T.BG_HOVER};
-    color: {T.PRIMARY_BLUE};
-    border: 1px solid #C7D2FE;
+    background: {T.BG_SIDEBAR_HOVER};
+    color: {T.WHITE};
+    border: 1px solid #355680;
 }}
 QPushButton#sidebtnDanger {{
-    background: {T.DANGER_LIGHT};
-    color: {T.DANGER_DARK};
+    background: rgba(244, 63, 94, 0.16);
+    color: #FDA4AF;
     text-align: right;
     padding: 9px 14px;
     border-radius: {T.RADIUS_MD}px;
-    border: 1px solid #FECDD3;
+    border: 1px solid rgba(244, 63, 94, 0.30);
     font-size: 13px;
     font-weight: 600;
 }}
 QPushButton#sidebtnDanger:hover {{
-    background: #FECDD3;
+    background: rgba(244, 63, 94, 0.28);
+    color: {T.WHITE};
 }}
 QPushButton#logo {{
     background: transparent;
     border: none;
-    color: {T.PRIMARY_BLUE};
-    font-size: 24px;
+    color: {T.WHITE};
+    font-size: 23px;
     font-weight: bold;
     padding: 6px;
     border-radius: {T.RADIUS_MD}px;
 }}
 QPushButton#logo:hover {{
-    background: {T.BG_SECONDARY};
+    background: {T.BG_SIDEBAR_SURFACE};
 }}
 
 /* Buttons */
@@ -123,8 +129,8 @@ QPushButton[kind="primary"]:disabled {{
     color: {T.WHITE};
 }}
 QPushButton[kind="flat2"] {{
-    background: {T.BG_SECONDARY};
-    color: {T.PRIMARY_BLUE};
+    background: {T.BG_TABLE_HEADER};
+    color: {T.DARK_NAVY};
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_MD}px;
     padding: 8px 16px;
@@ -133,7 +139,7 @@ QPushButton[kind="flat2"] {{
 }}
 QPushButton[kind="flat2"]:hover {{
     background: {T.BG_SELECTED};
-    border: 1px solid #C7D2FE;
+    border: 1px solid #BFDBFE;
 }}
 QPushButton[kind="flat2"]:disabled {{
     background: {T.BG_MAIN};
@@ -169,8 +175,8 @@ QPushButton[kind="danger"]:disabled {{
     border: 1px solid {T.BORDER};
 }}
 QPushButton[kind="mini"] {{
-    background: {T.BG_SECONDARY};
-    color: {T.TEXT_PRIMARY};
+    background: {T.BG_TABLE_HEADER};
+    color: {T.DARK_NAVY};
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_SM}px;
     font-weight: bold;
@@ -178,7 +184,7 @@ QPushButton[kind="mini"] {{
 }}
 QPushButton[kind="mini"]:hover {{
     background: {T.BG_SELECTED};
-    color: {T.PRIMARY_BLUE};
+    color: {T.MIDDLE_BLUE};
 }}
 
 /* Inputs */
@@ -193,7 +199,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
     selection-color: {T.TEXT_PRIMARY};
 }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QDateEdit:focus {{
-    border: 1.5px solid {T.PRIMARY_BLUE};
+    border: 1.5px solid {T.MIDDLE_BLUE};
     background: {T.BG_CARD};
 }}
 QComboBox::drop-down {{
@@ -205,7 +211,7 @@ QComboBox QAbstractItemView {{
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_SM}px;
     selection-background-color: {T.BG_SELECTED};
-    selection-color: {T.PRIMARY_BLUE};
+    selection-color: {T.MIDDLE_BLUE};
     padding: 4px;
 }}
 
@@ -214,14 +220,14 @@ QTableWidget {{
     background: {T.BG_CARD};
     border: 1px solid {T.BORDER};
     border-radius: {T.RADIUS_MD}px;
-    gridline-color: {T.BG_SECONDARY};
-    alternate-background-color: #FAFBFF;
+    gridline-color: {T.BG_TABLE_HEADER};
+    alternate-background-color: {T.BG_SECONDARY};
     color: {T.TEXT_PRIMARY};
     outline: 0;
 }}
 QHeaderView::section {{
     background: {T.BG_TABLE_HEADER};
-    color: {T.DEEP_INDIGO};
+    color: {T.DARK_NAVY};
     border: none;
     border-bottom: 1px solid {T.BORDER};
     padding: 10px 8px;
@@ -257,13 +263,13 @@ QListWidget::item {{
     color: {T.TEXT_PRIMARY};
 }}
 QListWidget::item:hover {{
-    border: 1px solid #93C5FD;
-    background: #F8FAFF;
+    border: 1px solid {T.PRIMARY_BLUE};
+    background: {T.BG_SECONDARY};
 }}
 QListWidget::item:selected {{
-    background: {T.BG_SECONDARY};
-    border: 1.5px solid {T.PRIMARY_BLUE};
-    color: {T.DEEP_INDIGO};
+    background: {T.BG_TABLE_HEADER};
+    border: 1.5px solid {T.MIDDLE_BLUE};
+    color: {T.DARK_NAVY};
     font-weight: bold;
 }}
 
@@ -283,7 +289,7 @@ QTabBar::tab {{
 }}
 QTabBar::tab:hover {{
     background: {T.BG_HOVER};
-    color: {T.PRIMARY_BLUE};
+    color: {T.MIDDLE_BLUE};
 }}
 QTabBar::tab:selected {{
     background: {T.GRAD_PRIMARY};
@@ -326,7 +332,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
 
 /* Progress bar */
 QProgressBar {{
-    background: {T.BG_SECONDARY};
+    background: {T.BG_TABLE_HEADER};
     border: none;
     border-radius: {T.RADIUS_PILL}px;
     text-align: center;
@@ -365,7 +371,7 @@ QLabel#subtle {{
 
 /* Tooltip & MessageBox */
 QToolTip {{
-    background: {T.DEEP_INDIGO};
+    background: {T.DARK_NAVY};
     color: {T.WHITE};
     border: none;
     border-radius: {T.RADIUS_SM}px;
@@ -382,6 +388,6 @@ QMenu {{
 }}
 QMenu::item:selected {{
     background: {T.BG_SELECTED};
-    color: {T.PRIMARY_BLUE};
+    color: {T.MIDDLE_BLUE};
 }}
 """

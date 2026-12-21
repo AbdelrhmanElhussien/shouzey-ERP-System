@@ -12,7 +12,7 @@ from .icons import get_icon, icon_pixmap
 from .pages_a import Dashboard, InventoryPage, POSPage
 from .pages_b import ActivityPage, EmployeesPage, ExpensesPage, ReportsPage, SalesPage, SettingsPage
 from .pages_debts import MerchantDebtsPage
-from .widgets import ask, safe
+from .widgets import apply_app_icon, ask, circular_logo_pixmap, safe
 
 
 class MainWindow(QMainWindow):
@@ -93,7 +93,7 @@ class MainWindow(QMainWindow):
 
         # User profile card
         profile = QFrame()
-        profile.setObjectName("profileCard")
+        profile.setObjectName("sidebarProfile")
         pl = QHBoxLayout(profile)
         pl.setContentsMargins(12, 10, 12, 10)
         pl.setSpacing(10)
@@ -105,9 +105,9 @@ class MainWindow(QMainWindow):
         info_col = QVBoxLayout()
         info_col.setSpacing(1)
         self.who_name = QLabel()
-        self.who_name.setStyleSheet(f"font-weight:bold;font-size:13px;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
+        self.who_name.setStyleSheet(f"font-weight:bold;font-size:13px;color:{T.WHITE};border:none;background:transparent;")
         self.who_role = QLabel()
-        self.who_role.setStyleSheet(f"font-size:11px;color:{T.TEXT_SECONDARY};border:none;background:transparent;")
+        self.who_role.setStyleSheet(f"font-size:11px;color:{T.TEXT_MUTED};border:none;background:transparent;")
         info_col.addWidget(self.who_name)
         info_col.addWidget(self.who_role)
         pl.addWidget(avatar)
@@ -129,13 +129,13 @@ class MainWindow(QMainWindow):
         # Separator
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
-        sep.setStyleSheet(f"background:{T.BORDER};max-height:1px;border:none;")
+        sep.setStyleSheet("background:#243C5C;max-height:1px;border:none;")
         v.addWidget(sep)
 
         for text, icon_name, fn, obj_name, col in (
-            ("تعديل حسابي", "user-round", self.edit_me, "sidebtn", T.PRIMARY_BLUE),
-            ("تسجيل الخروج", "log-out", self.logout, "sidebtn", T.TEXT_SECONDARY),
-            ("إغلاق البرنامج", "power", self.quit_app, "sidebtnDanger", T.DANGER_DARK),
+            ("تعديل حسابي", "user-round", self.edit_me, "sidebtn", "#93C5FD"),
+            ("تسجيل الخروج", "log-out", self.logout, "sidebtn", "#CBD5E1"),
+            ("إغلاق البرنامج", "power", self.quit_app, "sidebtnDanger", "#FDA4AF"),
         ):
             b = QPushButton(f"  {text}")
             b.setObjectName(obj_name)
@@ -145,13 +145,18 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda *_, f=fn: f())
             v.addWidget(b)
 
+        copy_lbl = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+        copy_lbl.setAlignment(Qt.AlignCenter)
+        copy_lbl.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:11px;margin-top:4px;border:none;background:transparent;")
+        v.addWidget(copy_lbl)
+
         self.update_logo()
         self.update_who()
         return side
 
     def _sync_nav_icons(self):
         for b, icon_name in self.pages:
-            color = T.WHITE if b.isChecked() else T.DEEP_INDIGO
+            color = T.WHITE if b.isChecked() else "#93C5FD"
             b.setIcon(get_icon(icon_name, color, T.ICON_MD))
 
     def update_who(self):
@@ -160,14 +165,16 @@ class MainWindow(QMainWindow):
 
     def update_logo(self):
         path = services.get_logo_path()
+        apply_app_icon()
         if path:
             self.logo.setText("")
-            pm = QPixmap(path).scaled(200, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            pm = circular_logo_pixmap(path, 76)
             self.logo.setIcon(pm)
             self.logo.setIconSize(pm.size())
         else:
-            self.logo.setIcon(get_icon("shopping-cart", T.PRIMARY_BLUE, 26))
-            self.logo.setIconSize(QSize(26, 26))
+            pm = circular_logo_pixmap(None, 42)
+            self.logo.setIcon(pm)
+            self.logo.setIconSize(pm.size())
             self.logo.setText("  Shouezy ERP")
 
     @safe

@@ -5,7 +5,7 @@ import os
 from urllib.parse import quote
 
 from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -83,8 +83,8 @@ def _default_icon_color(kind):
     if kind == "success":
         return T.SUCCESS_DARK
     if kind == "mini":
-        return T.TEXT_PRIMARY
-    return T.PRIMARY_BLUE
+        return T.DARK_NAVY
+    return T.MIDDLE_BLUE
 
 
 def btn(text, kind="primary", icon_name=None, icon_size=16, icon_color=None):
@@ -355,6 +355,49 @@ class BarChartWidget(QWidget):
                 p.drawRoundedRect(w - 4 - fill_w, bar_y, fill_w, 8, 4, 4)
             y += row_h
         p.end()
+
+
+def circular_logo_pixmap(path, size):
+    """Render store logo (or brand badge if none) as a crisp circle."""
+    out = QPixmap(size, size)
+    out.fill(Qt.transparent)
+    pt = QPainter(out)
+    pt.setRenderHint(QPainter.Antialiasing)
+    pt.setRenderHint(QPainter.SmoothPixmapTransform)
+    clip = QPainterPath()
+    clip.addEllipse(0, 0, size, size)
+    pt.setClipPath(clip)
+    src = QPixmap(path) if path else QPixmap()
+    if not src.isNull():
+        scaled = src.scaled(size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        x = (size - scaled.width()) // 2
+        y = (size - scaled.height()) // 2
+        pt.drawPixmap(x, y, scaled)
+    else:
+        grad = QLinearGradient(0, 0, size, size)
+        grad.setColorAt(0, QColor(T.PRIMARY_BLUE))
+        grad.setColorAt(0.55, QColor(T.MIDDLE_BLUE))
+        grad.setColorAt(1, QColor(T.PRIMARY_PURPLE))
+        pt.fillRect(0, 0, size, size, grad)
+        ic_sz = int(size * 0.5)
+        ic = icon_pixmap("shopping-cart", T.WHITE, ic_sz)
+        pt.drawPixmap((size - ic_sz) // 2, (size - ic_sz) // 2, ic)
+    pt.end()
+    return out
+
+
+def apply_app_icon(app=None):
+    """Set the circular store logo as the application & taskbar icon across all windows."""
+    inst = app or QApplication.instance()
+    if not inst:
+        return
+    path = services.get_logo_path()
+    icon = QIcon()
+    for sz in (32, 48, 64, 128):
+        icon.addPixmap(circular_logo_pixmap(path, sz))
+    inst.setWindowIcon(icon)
+    for w in inst.topLevelWidgets():
+        w.setWindowIcon(icon)
 
 
 def pixmap_for(name, size):
