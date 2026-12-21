@@ -1,15 +1,61 @@
+
 """Paths and constants."""
+import os
+import shutil
 import sys
 from pathlib import Path
 
 APP_NAME = "Shouezy"
-BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
-DATA = BASE / "data"
+IS_FROZEN = getattr(sys, "frozen", False)
+
+# Project root in development; PyInstaller bundle directory in release.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+BASE = Path(sys._MEIPASS) if IS_FROZEN else PROJECT_ROOT
+
+# Persistent writable data directory.
+if IS_FROZEN:
+    LOCAL_APP_DATA = Path(
+        os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+    )
+    DATA = LOCAL_APP_DATA / APP_NAME
+else:
+    DATA = PROJECT_ROOT / "data"
+
 IMAGES = DATA / "images"
 BACKUPS = DATA / "backups"
 LOCAL_BACKUPS = Path.home() / "Documents" / "Shouezy_Backups"
+
 DB_PATH = DATA / "shouezy.db"
 LOG_PATH = DATA / "shouezy.log"
+
+# Create writable directories.
+for folder in (DATA, IMAGES, BACKUPS):
+    folder.mkdir(parents=True, exist_ok=True)
+
+# Initialize persistent data from bundled seed files only once.
+if IS_FROZEN:
+    seed_data = BASE / "data"
+
+    # Never overwrite an existing customer database.
+    if not DB_PATH.exists():
+        seed_db = seed_data / "shouezy.db"
+        if not seed_db.is_file():
+            raise FileNotFoundError(
+                f"Initial database not found: {seed_db}"
+            )
+
+        temp_db = DB_PATH.with_suffix(".db.initializing")
+        shutil.copy2(seed_db, temp_db)
+        temp_db.replace(DB_PATH)
+
+    # Copy default branding only when the customer has no copy.
+    for filename in ("logo.png", "app_icon.ico"):
+        source = seed_data / filename
+        destination = DATA / filename
+
+        if source.is_file() and not destination.exists():
+            shutil.copy2(source, destination)
+
 for _p in (DATA, IMAGES, BACKUPS):
     _p.mkdir(parents=True, exist_ok=True)
 

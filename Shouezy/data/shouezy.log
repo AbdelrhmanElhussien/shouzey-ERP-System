@@ -307,3 +307,39 @@ Traceback (most recent call last):
     with open(dst, 'wb') as fdst:
          ~~~~^^^^^^^^^^^
 OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_153635.db'
+ERROR:root:Google Drive sync folder backup failed
+Traceback (most recent call last):
+  File "c:\Users\abdel\Downloads\Shouezy\Shouezy\shouezy\services.py", line 1128, in upload_backup_to_gdrive
+    shutil.copyfile(db_file, dst)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\shutil.py", line 315, in copyfile
+    with open(dst, 'wb') as fdst:
+         ~~~~^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_194001.db'
+ERROR:root:Google Drive sync folder backup failed
+Traceback (most recent call last):
+  File "C:\Users\abdel\Downloads\Shouezy\Shouezy\shouezy\services.py", line 1128, in upload_backup_to_gdrive
+    shutil.copyfile(db_file, dst)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\shutil.py", line 315, in copyfile
+    with open(dst, 'wb') as fdst:
+         ~~~~^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_201157.db'
+ERROR:root:Google Drive sync folder backup failed
+Traceback (most recent call last):
+  File "c:\Users\abdel\Downloads\Shouezy\Shouezy\shouezy\services.py", line 1128, in upload_backup_to_gdrive
+    shutil.copyfile(db_file, dst)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\shutil.py", line 315, in copyfile
+    with open(dst, 'wb') as fdst:
+         ~~~~^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_202040.db'
+ERROR:root:Google Drive sync folder backup failed
+Traceback (most recent call last):
+  File "C:\Users\abdel\Downloads\Shouezy\Shouezy\shouezy\services.py", line 1128, in upload_backup_to_gdrive
+    shutil.copyfile(db_file, dst)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\shutil.py", line 315, in copyfile
+    with open(dst, 'wb') as fdst:
+         ~~~~^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_203815.db'
