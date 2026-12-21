@@ -1,22 +1,28 @@
-"""Shared widgets and helpers."""
+"""Shared Modern Light Neon UI components and helpers."""
 import functools
 import logging
 import os
 from urllib.parse import quote
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-                               QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
+from .. import services
 from ..config import IMAGES
 from ..services import ServiceError
+from . import theme as T
+from .icons import get_icon, icon_pixmap
 
 
 def money(x):
     x = float(x or 0)
-    return (f"{x:,.0f}" if abs(x - round(x)) < 0.005 else f"{x:,.2f}") + " ج.م"
+    sign = "\u200e-" if x < -0.004 else ""
+    ax = abs(x)
+    num = f"{ax:,.0f}" if abs(ax - round(ax)) < 0.005 else f"{ax:,.2f}"
+    return f"{sign}{num} ج.م"
 
 
 def dtstr(d):
@@ -69,11 +75,42 @@ def bind(button, fn):
     button.clicked.connect(lambda *_: fn())
 
 
-def btn(text, kind="primary"):
+def _default_icon_color(kind):
+    if kind == "primary":
+        return T.WHITE
+    if kind == "danger":
+        return T.DANGER_DARK
+    if kind == "success":
+        return T.SUCCESS_DARK
+    if kind == "mini":
+        return T.DARK_NAVY
+    return T.MIDDLE_BLUE
+
+
+def btn(text, kind="primary", icon_name=None, icon_size=16, icon_color=None):
     b = QPushButton(text)
     b.setProperty("kind", kind)
     b.setCursor(Qt.PointingHandCursor)
+    if icon_name:
+        b.setIcon(get_icon(icon_name, icon_color or _default_icon_color(kind), icon_size))
+        b.setIconSize(QSize(icon_size, icon_size))
     return b
+
+
+def icon_btn(icon_name, tooltip="", kind="mini", size=30, color=None):
+    b = btn("", kind, icon_name=icon_name, icon_size=15, icon_color=color)
+    b.setFixedSize(size, size)
+    if tooltip:
+        b.setToolTip(tooltip)
+    return b
+
+
+def search_input(placeholder="ابحث..."):
+    e = QLineEdit()
+    e.setPlaceholderText(placeholder)
+    e.setClearButtonEnabled(True)
+    e.addAction(get_icon("search", T.TEXT_MUTED, 16), QLineEdit.LeadingPosition)
+    return e
 
 
 def title_label(text):
@@ -82,37 +119,303 @@ def title_label(text):
     return lb
 
 
+def section_label(text, icon_name=None, color=T.PRIMARY_BLUE):
+    if not icon_name:
+        lb = QLabel(text)
+        lb.setObjectName("sectionTitle")
+        return lb
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    ic = QLabel()
+    ic.setPixmap(icon_pixmap(icon_name, color, 18))
+    lb = QLabel(text)
+    lb.setObjectName("cardTitle")
+    lb.setStyleSheet(f"font-size:15px;font-weight:bold;color:{T.TEXT_PRIMARY};")
+    row.addWidget(ic)
+    row.addWidget(lb)
+    row.addStretch()
+    w = QWidget()
+    w.setLayout(row)
+    return w
+
+
 def muted(text):
     lb = QLabel(text)
     lb.setObjectName("muted")
     return lb
 
 
+def _apply_shadow(widget, rgba=T.SHADOW_CARD, blur=18, y_off=4):
+    e = QGraphicsDropShadowEffect(widget)
+    e.setBlurRadius(blur)
+    e.setOffset(0, y_off)
+    e.setColor(QColor(*rgba))
+    widget.setGraphicsEffect(e)
+
+
 class Card(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("card")
-        e = QGraphicsDropShadowEffect(self)
-        e.setBlurRadius(24)
-        e.setOffset(0, 4)
-        e.setColor(QColor(20, 20, 50, 30))
-        self.setGraphicsEffect(e)
+        _apply_shadow(self, T.SHADOW_CARD, 20, 4)
+
+
+class StatusBadge(QLabel):
+    _MAP = {
+        "success": (T.SUCCESS_LIGHT, T.SUCCESS_DARK),
+        "warning": (T.WARNING_LIGHT, T.WARNING_DARK),
+        "danger": (T.DANGER_LIGHT, T.DANGER_DARK),
+        "info": (T.INFO_LIGHT, T.INFO_DARK),
+        "neutral": (T.BG_SECONDARY, T.DEEP_INDIGO),
+    }
+
+    def __init__(self, text, tone="neutral"):
+        super().__init__(text)
+        bg, fg = self._MAP.get(tone, self._MAP["neutral"])
+        self.setAlignment(Qt.AlignCenter)
+        self.setStyleSheet(
+            f"background:{bg};color:{fg};border-radius:10px;padding:3px 10px;"
+            f"font-size:12px;font-weight:bold;"
+        )
+
+
+class EmptyState(QWidget):
+    def __init__(self, text="لا توجد بيانات لعرضها حالياً", icon_name="inbox"):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignCenter)
+        lay.setContentsMargins(16, 28, 16, 28)
+        lay.setSpacing(10)
+        ic = QLabel()
+        ic.setAlignment(Qt.AlignCenter)
+        ic.setPixmap(icon_pixmap(icon_name, T.TEXT_MUTED, 36, 1.5))
+        lb = QLabel(text)
+        lb.setAlignment(Qt.AlignCenter)
+        lb.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:13px;font-weight:500;")
+        lay.addWidget(ic)
+        lay.addWidget(lb)
+
+
+class NotificationCard(QFrame):
+    _TONES = {
+        "warning": (T.WARNING_LIGHT, "#FDE68A", T.WARNING_DARK),
+        "danger": (T.DANGER_LIGHT, "#FECDD3", T.DANGER_DARK),
+        "info": (T.INFO_LIGHT, "#BAE6FD", T.INFO_DARK),
+        "success": (T.SUCCESS_LIGHT, "#A7F3D0", T.SUCCESS_DARK),
+        "neutral": (T.BG_SECONDARY, T.BORDER, T.DEEP_INDIGO),
+    }
+
+    def __init__(self, text="", tone="info", icon_name="bell", action_text=None, on_action=None):
+        super().__init__()
+        self.lay = QHBoxLayout(self)
+        self.lay.setContentsMargins(14, 10, 14, 10)
+        self.lay.setSpacing(10)
+        self.ic = QLabel()
+        self.lbl = QLabel(text)
+        self.lbl.setWordWrap(True)
+        self.lay.addWidget(self.ic)
+        self.lay.addWidget(self.lbl, 1)
+        self.action_btn = None
+        if action_text and on_action:
+            self.action_btn = btn(action_text, "primary", icon_name=icon_name, icon_size=15)
+            bind(self.action_btn, on_action)
+            self.lay.addWidget(self.action_btn)
+        self.set_state(text, tone, icon_name)
+
+    def set_state(self, text, tone="info", icon_name="bell"):
+        bg, bd, fg = self._TONES.get(tone, self._TONES["info"])
+        self.setStyleSheet(
+            f"QFrame{{background:{bg};border:1px solid {bd};border-radius:{T.RADIUS_MD}px;}}"
+        )
+        self.ic.setPixmap(icon_pixmap(icon_name, fg, 18))
+        self.lbl.setText(text)
+        self.lbl.setStyleSheet(f"color:{fg};font-weight:600;border:none;background:transparent;")
+
+
+def _hex_to_soft_bg(hex_color, alpha=26):
+    c = QColor(hex_color)
+    return f"rgba({c.red()},{c.green()},{c.blue()},{alpha / 255:.2f})"
 
 
 class StatCard(Card):
-    def __init__(self, title, color):
+    def __init__(self, title, color=T.PRIMARY_BLUE, icon_name=None):
         super().__init__()
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        self.t = QLabel(title)
-        self.t.setObjectName("muted")
-        self.v = QLabel("0")
-        self.v.setStyleSheet(f"font-size:24px;font-weight:bold;color:{color};")
-        lay.addWidget(self.t)
-        lay.addWidget(self.v)
+        self.color = color
+        self.base_title = title
+        self.icon_name = icon_name
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(12)
 
-    def set(self, text):
+        text_col = QVBoxLayout()
+        text_col.setSpacing(4)
+        self.t = QLabel(title)
+        self.t.setStyleSheet(f"font-size:13px;font-weight:600;color:{T.TEXT_SECONDARY};border:none;background:transparent;")
+        self.v = QLabel("0")
+        self.v.setStyleSheet(f"font-size:22px;font-weight:bold;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
+        text_col.addWidget(self.t)
+        text_col.addWidget(self.v)
+        lay.addLayout(text_col, 1)
+
+        self.badge = None
+        if icon_name:
+            self.badge = QLabel()
+            self.badge.setFixedSize(44, 44)
+            self.badge.setAlignment(Qt.AlignCenter)
+            self.badge.setStyleSheet(
+                f"background:{_hex_to_soft_bg(color, 30)};border-radius:12px;border:none;"
+            )
+            self.badge.setPixmap(icon_pixmap(icon_name, color, 22))
+            lay.addWidget(self.badge, 0, Qt.AlignTop)
+
+    def set(self, text, danger=False):
+        if danger:
+            self.setObjectName("cardDanger")
+            self.setStyleSheet(
+                f"QFrame#cardDanger{{background:{T.DANGER_LIGHT};border:2px solid {T.DANGER};"
+                f"border-radius:{T.RADIUS_LG}px;}}"
+            )
+            self.t.setText(f"{self.base_title} (خسارة)")
+            self.t.setStyleSheet(
+                f"font-size:13px;font-weight:bold;color:{T.DANGER_DARK};border:none;background:transparent;"
+            )
+            self.v.setStyleSheet(
+                f"font-size:22px;font-weight:bold;color:{T.DANGER_DARK};border:none;background:transparent;"
+            )
+            if self.badge:
+                self.badge.setStyleSheet("background:#FECDD3;border-radius:12px;border:none;")
+                self.badge.setPixmap(icon_pixmap("triangle-alert", T.DANGER_DARK, 22))
+        else:
+            self.setObjectName("card")
+            self.setStyleSheet("")
+            self.t.setText(self.base_title)
+            self.t.setStyleSheet(
+                f"font-size:13px;font-weight:600;color:{T.TEXT_SECONDARY};border:none;background:transparent;"
+            )
+            self.v.setStyleSheet(
+                f"font-size:22px;font-weight:bold;color:{T.TEXT_PRIMARY};border:none;background:transparent;"
+            )
+            if self.badge and self.icon_name:
+                self.badge.setStyleSheet(
+                    f"background:{_hex_to_soft_bg(self.color, 30)};border-radius:12px;border:none;"
+                )
+                self.badge.setPixmap(icon_pixmap(self.icon_name, self.color, 22))
+        self.style().unpolish(self)
+        self.style().polish(self)
         self.v.setText(text)
+
+
+class BarChartWidget(QWidget):
+    """Lightweight horizontal bar chart built on QPainter using real report data."""
+
+    def __init__(self, accent_start=T.NEON_BLUE, accent_end=T.ELECTRIC_PURPLE):
+        super().__init__()
+        self._items = []  # list of (label, value, value_text)
+        self._c1 = QColor(accent_start)
+        self._c2 = QColor(accent_end)
+        self.setMinimumHeight(130)
+
+    def set_data(self, items):
+        self._items = list(items[:6])
+        self.setMinimumHeight(max(120, len(self._items) * 38 + 20))
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if not self._items:
+            p.setPen(QColor(T.TEXT_MUTED))
+            p.drawText(self.rect(), Qt.AlignCenter, "لا توجد بيانات لعرضها حالياً")
+            p.end()
+            return
+        max_val = max(v for _, v, _ in self._items) or 1.0
+        w = self.width()
+        row_h = 34
+        y = 8
+        font = p.font()
+        font.setPointSize(9)
+        p.setFont(font)
+        for label, val, val_text in self._items:
+            p.setPen(QColor(T.TEXT_PRIMARY))
+            p.drawText(w // 2, y, w // 2 - 4, 16, Qt.AlignRight | Qt.AlignVCenter, str(label))
+            p.setPen(QColor(T.TEXT_SECONDARY))
+            p.drawText(4, y, w // 2 - 8, 16, Qt.AlignLeft | Qt.AlignVCenter, str(val_text))
+            bar_y = y + 19
+            bar_w = w - 8
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.BG_SECONDARY))
+            p.drawRoundedRect(4, bar_y, bar_w, 8, 4, 4)
+            fill_w = max(8, int(bar_w * (max(0.0, val) / max_val))) if val > 0 else 0
+            if fill_w:
+                grad = QLinearGradient(4, 0, 4 + bar_w, 0)
+                grad.setColorAt(0, self._c1)
+                grad.setColorAt(1, self._c2)
+                p.setBrush(grad)
+                p.drawRoundedRect(w - 4 - fill_w, bar_y, fill_w, 8, 4, 4)
+            y += row_h
+        p.end()
+
+
+def circular_logo_pixmap(path, size):
+    """Render store logo (or brand badge if none) as a crisp circle."""
+    out = QPixmap(size, size)
+    out.fill(Qt.transparent)
+    pt = QPainter(out)
+    pt.setRenderHint(QPainter.Antialiasing)
+    pt.setRenderHint(QPainter.SmoothPixmapTransform)
+    clip = QPainterPath()
+    clip.addEllipse(0, 0, size, size)
+    pt.setClipPath(clip)
+    src = QPixmap(path) if path else QPixmap()
+    if not src.isNull():
+        scaled = src.scaled(size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        x = (size - scaled.width()) // 2
+        y = (size - scaled.height()) // 2
+        pt.drawPixmap(x, y, scaled)
+    else:
+        grad = QLinearGradient(0, 0, size, size)
+        grad.setColorAt(0, QColor(T.PRIMARY_BLUE))
+        grad.setColorAt(0.55, QColor(T.MIDDLE_BLUE))
+        grad.setColorAt(1, QColor(T.PRIMARY_PURPLE))
+        pt.fillRect(0, 0, size, size, grad)
+        ic_sz = int(size * 0.5)
+        ic = icon_pixmap("shopping-cart", T.WHITE, ic_sz)
+        pt.drawPixmap((size - ic_sz) // 2, (size - ic_sz) // 2, ic)
+    pt.end()
+    return out
+
+
+def apply_app_icon(app=None):
+    """Set the circular store logo as the application & taskbar icon across all windows."""
+    inst = app or QApplication.instance()
+    if not inst:
+        return
+    path = services.get_logo_path()
+    icon = QIcon()
+    for sz in (16, 24, 32, 48, 64, 128, 256):
+        icon.addPixmap(circular_logo_pixmap(path, sz))
+    # Also write a native multi-size .ico file for reliable Windows taskbar rendering
+    try:
+        from PIL import Image
+        from PySide6.QtCore import QBuffer, QIODevice
+        from ..config import DATA
+        ico_path = DATA / "app_icon.ico"
+        pm = circular_logo_pixmap(path, 256)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        pm.save(buf, "PNG")
+        import io
+        pil_img = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGBA")
+        pil_img.save(ico_path, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        native_icon = QIcon(str(ico_path))
+        if not native_icon.isNull():
+            icon = native_icon
+    except Exception:
+        pass
+    inst.setWindowIcon(icon)
+    for w in inst.topLevelWidgets():
+        w.setWindowIcon(icon)
 
 
 def pixmap_for(name, size):
@@ -122,12 +425,13 @@ def pixmap_for(name, size):
         if not pm.isNull():
             return pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     pm = QPixmap(size, size)
-    pm.fill(QColor("#ECEEF5"))
+    pm.fill(QColor(T.BG_SECONDARY))
     pt = QPainter(pm)
-    f = QFont()
-    f.setPixelSize(int(size * 0.45))
-    pt.setFont(f)
-    pt.drawText(pm.rect(), Qt.AlignCenter, "👟")
+    pt.setRenderHint(QPainter.Antialiasing)
+    ic = icon_pixmap("package", T.TEXT_MUTED, int(size * 0.42), 1.6)
+    x = (size - int(size * 0.42)) // 2
+    y = (size - int(size * 0.42)) // 2
+    pt.drawPixmap(x, y, ic)
     pt.end()
     return pm
 
@@ -139,9 +443,11 @@ def make_table(headers):
     t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setSelectionMode(QAbstractItemView.SingleSelection)
     t.verticalHeader().setVisible(False)
-    t.verticalHeader().setDefaultSectionSize(40)
+    t.verticalHeader().setDefaultSectionSize(44)
     t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     t.setAlternatingRowColors(True)
+    t.setShowGrid(False)
+    t.setMinimumHeight(150)
     return t
 
 
@@ -163,9 +469,11 @@ def selected_id(t):
     return it.data(Qt.UserRole) if it else None
 
 
-def button_row(dialog, ok_text="حفظ"):
+def button_row(dialog, ok_text="حفظ", cancel_text="إلغاء", ok_icon="save"):
     row = QHBoxLayout()
-    ok, cancel = btn(ok_text), btn("إلغاء", "flat2")
+    row.setSpacing(10)
+    ok = btn(ok_text, "primary", icon_name=ok_icon)
+    cancel = btn(cancel_text, "flat2")
     ok.clicked.connect(dialog.accept)
     cancel.clicked.connect(dialog.reject)
     row.addStretch()
@@ -175,7 +483,10 @@ def button_row(dialog, ok_text="حفظ"):
 
 
 def open_whatsapp(phone, message):
-    """Open WhatsApp directly via whatsapp:// protocol (no browser permission prompt), with wa.me fallback."""
+    """Send silently via WhatsApp Cloud API if configured; otherwise open WhatsApp directly."""
+    if services.send_whatsapp_api(phone, message):
+        info(None, "تم إرسال رسالة الواتساب تلقائياً بنجاح")
+        return True
     p = (phone or "").strip()
     if p.startswith("01") and len(p) == 11:
         p = "2" + p
@@ -184,19 +495,23 @@ def open_whatsapp(phone, message):
     if os.name == "nt":
         try:
             os.startfile(f"whatsapp://send?phone={p}&text={encoded}")
-            return
+            return False
         except OSError:
             pass
     QDesktopServices.openUrl(QUrl(f"https://wa.me/{p}?text={encoded}"))
+    return False
 
 
 def ask_qty(parent, title, label, maximum):
     d = QDialog(parent)
     d.setWindowTitle(title)
+    d.setMinimumWidth(340)
     lay = QVBoxLayout(d)
+    lay.setContentsMargins(20, 20, 20, 20)
+    lay.setSpacing(12)
     lay.addWidget(QLabel(label))
     sp = QSpinBox()
     sp.setRange(1, maximum)
     lay.addWidget(sp)
-    lay.addLayout(button_row(d, "تأكيد"))
+    lay.addLayout(button_row(d, "تأكيد", ok_icon="circle-check"))
     return sp.value() if d.exec() == QDialog.Accepted else None

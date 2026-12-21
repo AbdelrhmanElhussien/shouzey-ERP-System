@@ -1,16 +1,15 @@
-"""Merchant Debts ('عليك ليهم') page."""
+"""Merchant Debts ('عليك ليهم') page — Modern Light Neon."""
 from datetime import date
-from urllib.parse import quote
 
-from PySide6.QtCore import QDate, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (QDateEdit, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QProgressBar, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import services
+from . import theme as T
 from .pages_a import page_layout
-from .widgets import (Card, StatCard, ask, bind, btn, button_row, dtstr, fill, info, make_table, money, muted,
-                      open_whatsapp, safe, warn)
+from .widgets import (Card, EmptyState, StatCard, StatusBadge, ask, bind, btn, button_row, dtstr, fill, info,
+                      make_table, money, muted, open_whatsapp, safe, section_label, warn)
 
 
 class MerchantDebtCard(Card):
@@ -22,27 +21,25 @@ class MerchantDebtCard(Card):
         outer.setSpacing(10)
 
         head = QHBoxLayout()
-        title = QLabel(f"<b>{d['merchant']}</b>" + (f"  —  📞 {d['phone']}" if d["phone"] else ""))
-        title.setStyleSheet("font-size:17px;")
+        head.setSpacing(10)
+        title = QLabel(f"<b>{d['merchant']}</b>" + (f"  —  {d['phone']}" if d["phone"] else ""))
+        title.setStyleSheet(f"font-size:17px;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         head.addWidget(title)
         if d["due_date"]:
             days = (d["due_date"] - date.today()).days
-            due_txt = f"الاستحقاق: {d['due_date'].strftime('%Y-%m-%d')}"
+            due_txt = d["due_date"].strftime("%Y-%m-%d")
             if days < 0:
-                due_lbl = QLabel(f"⚠️ متأخر {abs(days)} يوم ({due_txt})")
-                due_lbl.setStyleSheet("color:#D6254F;font-weight:bold;")
+                head.addWidget(StatusBadge(f"متأخر {abs(days)} يوم ({due_txt})", "danger"))
             elif days == 0:
-                due_lbl = QLabel(f"🔔 يستحق اليوم ({due_txt})")
-                due_lbl.setStyleSheet("color:#D6254F;font-weight:bold;")
+                head.addWidget(StatusBadge(f"يستحق اليوم ({due_txt})", "warning"))
             else:
-                due_lbl = muted(f"📅 {due_txt} (باقي {days} يوم)")
-            head.addWidget(due_lbl)
+                head.addWidget(StatusBadge(f"الاستحقاق {due_txt} (باقي {days} يوم)", "info"))
         head.addStretch()
 
-        pay_btn = btn("💰 سدد جزء")
-        inc_btn = btn("➕ زود دين", "flat2")
-        wa_btn = btn("📱 واتساب", "flat2")
-        del_btn = btn("حذف", "danger")
+        pay_btn = btn("سدد جزء", "primary", icon_name="hand-coins", icon_size=15)
+        inc_btn = btn("زود دين", "flat2", icon_name="plus", icon_size=14)
+        wa_btn = btn("واتساب", "success", icon_name="message-circle", icon_size=14)
+        del_btn = btn("حذف", "danger", icon_name="trash-2", icon_size=14)
         bind(pay_btn, self.pay_part)
         bind(inc_btn, self.increase_debt)
         bind(wa_btn, self.send_whatsapp)
@@ -61,15 +58,17 @@ class MerchantDebtCard(Card):
         v.setSpacing(8)
 
         if d["note"]:
-            v.addWidget(muted(f"📦 {d['note']}"))
+            v.addWidget(muted(f"ملاحظة البضاعة: {d['note']}"))
 
         nums = QHBoxLayout()
+        nums.setSpacing(20)
         for label, val, col in (
-            ("المبلغ الأصلي", money(d["total"]), "#1F2330"),
-            ("سددت كام", money(d["paid"]), "#00C896"),
-            ("الباقي عليك", money(d["remaining"]), "#FF2E63"),
+            ("المبلغ الأصلي", money(d["total"]), T.TEXT_PRIMARY),
+            ("سددت كام", money(d["paid"]), T.SUCCESS_DARK),
+            ("الباقي عليك", money(d["remaining"]), T.DANGER_DARK),
         ):
             lb = QLabel(f"{label}: <b style='color:{col};font-size:15px;'>{val}</b>")
+            lb.setStyleSheet("border:none;background:transparent;")
             nums.addWidget(lb)
         nums.addStretch()
         v.addLayout(nums)
@@ -82,15 +81,16 @@ class MerchantDebtCard(Card):
         bar.setTextVisible(True)
         bar.setFixedHeight(22)
         bar.setStyleSheet(
-            "QProgressBar{background:#EEF0F6;border-radius:10px;text-align:center;font-weight:bold;}"
-            "QProgressBar::chunk{background:#00C896;border-radius:10px;}"
+            f"QProgressBar{{background:{T.BG_SECONDARY};border-radius:11px;text-align:center;"
+            f"font-weight:bold;color:{T.TEXT_PRIMARY};font-size:12px;}}"
+            f"QProgressBar::chunk{{background:{T.SUCCESS};border-radius:11px;}}"
         )
         v.addWidget(bar)
 
         if d["payments"]:
             v.addWidget(muted("سجل الدفعات والحركات:"))
             pt = make_table(["التاريخ", "العملية", "المبلغ", "المسؤول", "ملاحظة"])
-            pt.setFixedHeight(max(110, 44 + len(d["payments"]) * 40))
+            pt.setFixedHeight(max(110, 44 + len(d["payments"]) * 44))
             fill(pt, [
                 (dtstr(p["date"]), "سداد" if p["kind"] == "payment" else "زيادة دين",
                  money(p["amount"]), p["user"], p["note"])
@@ -104,9 +104,11 @@ class MerchantDebtCard(Card):
     @safe
     def pay_part(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"💰 سداد جزء — {self.d['merchant']}")
-        dlg.setMinimumWidth(380)
+        dlg.setWindowTitle(f"سداد جزء — {self.d['merchant']}")
+        dlg.setMinimumWidth(400)
         lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(20, 20, 20, 20)
+        lay.setSpacing(12)
         form = QFormLayout()
         sp = QDoubleSpinBox()
         sp.setRange(0.01, self.d["remaining"])
@@ -117,11 +119,11 @@ class MerchantDebtCard(Card):
         form.addRow(f"المبلغ (المتبقي {money(self.d['remaining'])})", sp)
         form.addRow("ملاحظة", note)
         lay.addLayout(form)
-        lay.addLayout(button_row(dlg, "تأكيد السداد"))
+        lay.addLayout(button_row(dlg, "تأكيد السداد", ok_icon="circle-check"))
         if dlg.exec() == QDialog.Accepted:
             res = services.pay_merchant_debt(self.user.id, self.d["id"], sp.value(), note.text())
             if res["finished"]:
-                info(self, f"خلصت دين {res['merchant']} 🎉")
+                info(self, f"خلصت دين {res['merchant']}")
             else:
                 info(self, f"تم تسجيل السداد.\nالمتبقي عليك: {money(res['remaining'])}")
             self.refresh_cb()
@@ -129,9 +131,11 @@ class MerchantDebtCard(Card):
     @safe
     def increase_debt(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"➕ زيادة دين — {self.d['merchant']}")
-        dlg.setMinimumWidth(400)
+        dlg.setWindowTitle(f"زيادة دين — {self.d['merchant']}")
+        dlg.setMinimumWidth(420)
         lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(20, 20, 20, 20)
+        lay.setSpacing(12)
         form = QFormLayout()
         sp = QDoubleSpinBox()
         sp.setRange(0.01, 100_000_000)
@@ -145,7 +149,7 @@ class MerchantDebtCard(Card):
         form.addRow("ملاحظة البضاعة", note)
         form.addRow("تاريخ الاستحقاق", due)
         lay.addLayout(form)
-        lay.addLayout(button_row(dlg, "إضافة"))
+        lay.addLayout(button_row(dlg, "إضافة", ok_icon="plus"))
         if dlg.exec() == QDialog.Accepted:
             qd = due.date()
             services.increase_merchant_debt(self.user.id, self.d["id"], sp.value(), note.text(),
@@ -177,18 +181,23 @@ class MerchantDebtsPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
-        lay = page_layout(self, "ديون التجار - عليك ليهم")
+        lay = page_layout(self, "ديون التجار", "إدارة مستحقات التجار والمصانع وسجل الدفعات")
 
         top = QHBoxLayout()
-        self.total_card = StatCard("إجمالي عليك للتجار", "#FF2E63")
-        self.count_card = StatCard("عدد التجار النشطين", "#6C5CE7")
+        top.setSpacing(14)
+        self.total_card = StatCard("إجمالي عليك للتجار", T.DANGER, "hand-coins")
+        self.count_card = StatCard("عدد التجار النشطين", T.PRIMARY_BLUE, "users")
         top.addWidget(self.total_card)
         top.addWidget(self.count_card)
         lay.addLayout(top)
 
         add_card = Card()
-        row = QHBoxLayout(add_card)
-        row.setContentsMargins(16, 12, 16, 12)
+        av = QVBoxLayout(add_card)
+        av.setContentsMargins(16, 14, 16, 14)
+        av.setSpacing(10)
+        av.addWidget(section_label("إضافة دين تاجر جديد", "plus", T.PRIMARY_BLUE))
+        row = QHBoxLayout()
+        row.setSpacing(10)
         self.mname = QLineEdit()
         self.mname.setPlaceholderText("اسم التاجر / المصنع")
         self.mphone = QLineEdit()
@@ -201,21 +210,28 @@ class MerchantDebtsPage(QWidget):
         self.mdue.setCalendarPopup(True)
         self.mnote = QLineEdit()
         self.mnote.setPlaceholderText("ملاحظة البضاعة (مثال: 50 قطعة شوز رانر - فاتورة 12)")
-        add_btn = btn("➕ إضافة دين")
+        add_btn = btn("إضافة دين", "primary", icon_name="plus")
         bind(add_btn, self.add_debt)
         for w in (self.mname, self.mphone, self.mtotal, QLabel("الاستحقاق:"), self.mdue):
             row.addWidget(w)
         row.addWidget(self.mnote, 1)
         row.addWidget(add_btn)
+        av.addLayout(row)
         lay.addWidget(add_card)
 
         self.tabs = QTabWidget()
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.tabs.addTab(self.scroll, "📒 الديون الحالية")
+        self.tabs.addTab(self.scroll, "الديون الحالية")
 
+        log_wrap = Card()
+        lv = QVBoxLayout(log_wrap)
+        lv.setContentsMargins(16, 14, 16, 14)
         self.log_table = make_table(["التاريخ", "التاجر", "العملية", "المبلغ", "المسؤول", "ملاحظة"])
-        self.tabs.addTab(self.log_table, "🧾 السجل العام للدفعات")
+        self.log_empty = EmptyState("لا توجد دفعات مسجلة حتى الآن", "receipt-text")
+        lv.addWidget(self.log_table, 1)
+        lv.addWidget(self.log_empty)
+        self.tabs.addTab(log_wrap, "السجل العام للدفعات")
         lay.addWidget(self.tabs, 1)
 
     @safe
@@ -241,17 +257,21 @@ class MerchantDebtsPage(QWidget):
         body = QWidget()
         body.setObjectName("page")
         v = QVBoxLayout(body)
+        v.setContentsMargins(0, 6, 4, 0)
         v.setSpacing(12)
         for d in debts:
             v.addWidget(MerchantDebtCard(d, self.user, self.refresh))
         if not debts:
-            v.addWidget(muted("لا توجد ديون تجار حالياً."))
+            v.addWidget(EmptyState("لا توجد ديون تجار حالياً", "circle-check"))
         v.addStretch()
         self.scroll.setWidget(body)
 
         pays = services.list_merchant_payments()
-        fill(self.log_table, [
+        rows = [
             (dtstr(p["date"]), p["merchant"], "سداد" if p["kind"] == "payment" else "زيادة دين",
              money(p["amount"]), p["user"], p["note"])
             for p in pays
-        ])
+        ]
+        fill(self.log_table, rows)
+        self.log_table.setVisible(bool(rows))
+        self.log_empty.setVisible(not rows)

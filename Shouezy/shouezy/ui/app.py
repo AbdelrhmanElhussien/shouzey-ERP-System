@@ -5,20 +5,27 @@ from .. import services
 from .dialogs import ChangePasswordDialog
 from .login import LoginWindow
 from .main_window import MainWindow
+from .splash import SplashWindow
+from .widgets import apply_app_icon
 
 
 class Controller:
     def __init__(self):
+        self.splash = None
         self.login = None
         self.win = None
 
     def start(self):
         services.clear_session()
-        self.show_login()
+        self.splash = SplashWindow(5_000)
+        self.splash.finished.connect(self.show_login)
+        apply_app_icon()
+        self.splash.show()
 
     def show_login(self):
         self.login = LoginWindow()
         self.login.logged_in.connect(self.enter)
+        apply_app_icon()
         self.login.show()
 
     def enter(self, user):
@@ -33,6 +40,7 @@ class Controller:
             user = services.get_user(user.id)
         self.win = MainWindow(user)
         self.win.logout_requested.connect(self.logout)
+        apply_app_icon()
         self.win.show()
         if self.login:
             self.login.close()

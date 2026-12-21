@@ -1,11 +1,13 @@
-"""Login window."""
+"""Modern Light Neon Login window."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget, QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from .. import services
 from ..services import ServiceError
-from .widgets import Card, btn
+from . import theme as T
+from .icons import get_icon
+from .widgets import Card, btn, circular_logo_pixmap
 
 
 class LoginWindow(QWidget):
@@ -13,43 +15,82 @@ class LoginWindow(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Shouezy - تسجيل الدخول")
+        self.setWindowTitle("Shouezy ERP - تسجيل الدخول")
         self.setObjectName("page")
-        self.resize(900, 640)
+        self.resize(960, 660)
+        self.setStyleSheet(
+            f"QWidget#page{{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+            f"stop:0 {T.BG_MAIN},stop:0.5 {T.BG_SECONDARY},stop:1 {T.BG_MAIN});}}"
+        )
+
         outer = QHBoxLayout(self)
         card = Card()
-        card.setFixedWidth(400)
+        card.setFixedWidth(420)
         v = QVBoxLayout(card)
-        v.setContentsMargins(36, 36, 36, 36)
+        v.setContentsMargins(40, 40, 40, 36)
         v.setSpacing(14)
+
         logo = QLabel()
         logo.setAlignment(Qt.AlignCenter)
+        logo.setStyleSheet("border:none;background:transparent;")
         path = services.get_logo_path()
         if path:
-            logo.setPixmap(QPixmap(path).scaled(240, 110, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            logo.setPixmap(circular_logo_pixmap(path, 110))
         else:
-            logo.setText("Shouezy 👠")
-            logo.setStyleSheet("font-size:34px;font-weight:bold;color:#FF2E63;")
+            badge = QLabel()
+            badge.setFixedSize(76, 76)
+            badge.setAlignment(Qt.AlignCenter)
+            badge.setStyleSheet("border:none;background:transparent;")
+            badge.setPixmap(circular_logo_pixmap(None, 76))
+            v.addWidget(badge, 0, Qt.AlignCenter)
+            logo.setText("Shouezy ERP")
+            logo.setStyleSheet(f"font-size:30px;font-weight:bold;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         v.addWidget(logo)
+
         sub = QLabel("تسجيل الدخول إلى النظام")
         sub.setAlignment(Qt.AlignCenter)
-        sub.setObjectName("muted")
+        sub.setStyleSheet(f"color:{T.TEXT_SECONDARY};font-size:14px;border:none;background:transparent;margin-bottom:6px;")
         v.addWidget(sub)
+
+        u_lbl = QLabel("اسم المستخدم")
+        u_lbl.setStyleSheet(f"font-size:13px;font-weight:600;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         self.user = QLineEdit()
-        self.user.setPlaceholderText("اسم المستخدم")
+        self.user.setPlaceholderText("أدخل اسم المستخدم")
+        self.user.setMinimumHeight(40)
+        self.user.addAction(get_icon("user-round", T.TEXT_MUTED, 16), QLineEdit.LeadingPosition)
+
+        p_lbl = QLabel("كلمة المرور")
+        p_lbl.setStyleSheet(f"font-size:13px;font-weight:600;color:{T.TEXT_PRIMARY};border:none;background:transparent;")
         self.pw = QLineEdit()
-        self.pw.setPlaceholderText("كلمة المرور")
+        self.pw.setPlaceholderText("أدخل كلمة المرور")
+        self.pw.setMinimumHeight(40)
         self.pw.setEchoMode(QLineEdit.Password)
+        self.pw.addAction(get_icon("lock", T.TEXT_MUTED, 16), QLineEdit.LeadingPosition)
+
         self.err = QLabel("")
-        self.err.setStyleSheet("color:#D6254F;")
+        self.err.setWordWrap(True)
+        self.err.setStyleSheet(f"color:{T.DANGER_DARK};font-size:13px;font-weight:600;border:none;background:transparent;")
         self.err.setAlignment(Qt.AlignCenter)
-        go = btn("دخول")
+
+        go = btn("تسجيل الدخول", "primary", icon_name="log-out", icon_size=18)
         go.setMinimumHeight(44)
         go.clicked.connect(lambda *_: self.submit())
+
         self.user.returnPressed.connect(self.pw.setFocus)
         self.pw.returnPressed.connect(self.submit)
-        for w in (self.user, self.pw, self.err, go):
-            v.addWidget(w)
+
+        v.addWidget(u_lbl)
+        v.addWidget(self.user)
+        v.addWidget(p_lbl)
+        v.addWidget(self.pw)
+        v.addWidget(self.err)
+        v.addWidget(go)
+
+        foot = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+        foot.setAlignment(Qt.AlignCenter)
+        foot.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:11px;margin-top:8px;border:none;background:transparent;")
+        v.addWidget(foot)
+
         outer.addStretch()
         outer.addWidget(card, 0, Qt.AlignVCenter)
         outer.addStretch()

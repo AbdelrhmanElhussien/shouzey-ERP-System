@@ -1,17 +1,18 @@
-"""Sales, Returns, Expenses, Reports, Employees, Activity, Settings pages."""
+"""Sales & Returns, Expenses, Reports, Employees, Activity, Settings — Modern Light Neon."""
 import calendar
-from datetime import date, timedelta
+from datetime import date
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget)
 
 from .. import services
 from ..config import BACKUPS, EXPENSE_CATS, LOCAL_BACKUPS, ROLE_ADMIN, ROLE_LABELS
+from . import theme as T
 from .dialogs import DailyDeductionDialog, InvoiceDialog, MerchantDebtsDialog, UserDialog
 from .pages_a import page_layout
-from .widgets import (Card, StatCard, ask, ask_qty, bind, btn, dtstr, fill, info, make_table, money, muted, safe,
-                      selected_id)
+from .widgets import (BarChartWidget, Card, EmptyState, StatCard, StatusBadge, ask, ask_qty, bind, btn, dtstr, fill,
+                      info, make_table, money, muted, safe, search_input, section_label, selected_id)
 
 
 def _qdate(d):
@@ -30,15 +31,28 @@ def inv_rows(invs):
              money(i.get("remaining", 0)), i["status"], "") for i in invs]
 
 
+def _status_tone(status):
+    if status == "مكتملة":
+        return "success"
+    if status == "مرتجع جزئي":
+        return "warning"
+    if status == "مرتجعة بالكامل":
+        return "danger"
+    return "info"
+
+
 # =========================================================== Sales & Returns
 class SalesPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user, self.iid = user, None
-        lay = page_layout(self, "الفواتير والمرتجعات")
-        bar = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("🔍 رقم الفاتورة / اسم العميل / واتساب")
+        lay = page_layout(self, "الفواتير والمرتجعات", "متابعة الفواتير وتنفيذ المرتجع الجزئي أو الكلي")
+
+        filter_card = Card()
+        bar = QHBoxLayout(filter_card)
+        bar.setContentsMargins(16, 12, 16, 12)
+        bar.setSpacing(10)
+        self.search = search_input("رقم الفاتورة / اسم العميل / واتساب")
         self.period = QComboBox()
         for k, t in (("14days", "آخر 14 يوم"), ("today", "اليوم"), ("month", "هذا الشهر"), ("all", "كل الفترات")):
             self.period.addItem(t, k)
@@ -48,22 +62,40 @@ class SalesPage(QWidget):
         bar.addWidget(self.period)
         if user.role == ROLE_ADMIN:
             bar.addWidget(self.emp)
-        details = btn("عرض التفاصيل")
+        details = btn("عرض التفاصيل", "flat2", icon_name="eye")
         bind(details, self.show_details)
         bar.addWidget(details)
-        lay.addLayout(bar)
+        lay.addWidget(filter_card)
+
+        tcard = Card()
+        tv = QVBoxLayout(tcard)
+        tv.setContentsMargins(16, 14, 16, 14)
+        tv.setSpacing(8)
         self.table = make_table(INV_HEADERS)
         self.table.doubleClicked.connect(lambda *_: self.show_details())
         self.table.itemSelectionChanged.connect(lambda: self.pick())
-        lay.addWidget(self.table, 2)
+        self.inv_empty = EmptyState("لا توجد فواتير مطابقة للبحث حالياً", "receipt-text")
+        tv.addWidget(self.table, 1)
+        tv.addWidget(self.inv_empty)
         self.sum = muted("")
-        lay.addWidget(self.sum)
-        lay.addWidget(QLabel("<b>أصناف الفاتورة المحددة (للمرتجع الجزئي أو الكلي)</b>"))
-        self.items = make_table(["الموديل", "اللون", "المقاس", "المباع", "المرتجع", "المتاح", "السعر", ""])
-        lay.addWidget(self.items, 1)
-        self.whole = btn("↩️ إرجاع الفاتورة بالكامل", "danger")
+        tv.addWidget(self.sum)
+        lay.addWidget(tcard, 2)
+
+        icard = Card()
+        iv = QVBoxLayout(icard)
+        iv.setContentsMargins(16, 14, 16, 14)
+        iv.setSpacing(10)
+        ih = QHBoxLayout()
+        ih.addWidget(section_label("أصناف الفاتورة المحددة (للمرتجع الجزئي أو الكلي)", "rotate-ccw", T.WARNING))
+        ih.addStretch()
+        self.whole = btn("إرجاع الفاتورة بالكامل", "danger", icon_name="rotate-ccw")
         bind(self.whole, self.return_all)
-        lay.addWidget(self.whole)
+        ih.addWidget(self.whole)
+        iv.addLayout(ih)
+        self.items = make_table(["الموديل", "اللون", "المقاس", "المباع", "المرتجع", "المتاح", "السعر", ""])
+        iv.addWidget(self.items, 1)
+        lay.addWidget(icard, 1)
+
         self.search.textChanged.connect(lambda *_: self.load())
         self.period.currentIndexChanged.connect(lambda *_: self.load())
         self.emp.currentIndexChanged.connect(lambda *_: self.load())
@@ -86,8 +118,12 @@ class SalesPage(QWidget):
         keep = self.iid
         invs = services.list_invoices(self.search.text(), self.emp.currentData(), self.period.currentData())
         fill(self.table, inv_rows(invs), [i["id"] for i in invs])
+        self.table.setVisible(bool(invs))
+        self.inv_empty.setVisible(not invs)
         for r, i in enumerate(invs):
-            b = btn("↩️ مرتجع", "danger")
+            badge = StatusBadge(i["status"], _status_tone(i["status"]))
+            self.table.setCellWidget(r, 7, badge)
+            b = btn("مرتجع", "danger", icon_name="rotate-ccw", icon_size=14)
             b.setEnabled(i["status"] != "مرتجعة بالكامل")
             b.clicked.connect(lambda *_, inv=i: self.quick_return(inv))
             self.table.setCellWidget(r, 8, b)
@@ -118,7 +154,7 @@ class SalesPage(QWidget):
         fill(self.items, [(x["name"], x["color"], x["size"], x["qty"], x["returned"], x["qty"] - x["returned"],
                            money(x["price"]), "") for x in its])
         for r, x in enumerate(its):
-            b = btn("إرجاع", "flat2")
+            b = btn("إرجاع", "flat2", icon_name="rotate-ccw", icon_size=14)
             b.setEnabled(x["qty"] - x["returned"] > 0)
             b.clicked.connect(lambda *_, it=x: self.return_one(it))
             self.items.setCellWidget(r, 7, b)
@@ -159,81 +195,112 @@ class ExpensesPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
-        lay = page_layout(self, "المصروفات")
+        lay = page_layout(self, "المصروفات", "تسجيل المصروفات وتذكير الإيجار والخصومات اليومية من الربح")
+
+        # Register expense card
         card = Card()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 16, 16, 16)
+        cv = QVBoxLayout(card)
+        cv.setContentsMargins(16, 14, 16, 14)
+        cv.setSpacing(10)
+        cv.addWidget(section_label("تسجيل مصروف جديد", "wallet", T.DANGER))
+        row = QHBoxLayout()
+        row.setSpacing(10)
         self.cat = QComboBox()
         self.cat.addItems(EXPENSE_CATS)
         self.amount = QDoubleSpinBox()
         self.amount.setRange(0, 100_000_000)
         self.amount.setDecimals(2)
+        self.amount.setPrefix("المبلغ: ")
         self.day = QDateEdit(QDate.currentDate())
         self.day.setCalendarPopup(True)
         self.note = QLineEdit()
         self.note.setPlaceholderText("ملاحظة (اختياري)")
-        add = btn("➕ تسجيل مصروف")
+        add = btn("تسجيل مصروف", "primary", icon_name="plus")
         bind(add, self.add)
         for w in (self.cat, self.amount, self.day):
             row.addWidget(w)
         row.addWidget(self.note, 1)
         row.addWidget(add)
+        cv.addLayout(row)
         lay.addWidget(card)
+
+        # Monthly rent reminder card
         rent_card = Card()
         rrow = QHBoxLayout(rent_card)
         rrow.setContentsMargins(16, 12, 16, 12)
-        rrow.addWidget(QLabel("<b>🔔 تذكير الإيجار الشهري:</b>"))
+        rrow.setSpacing(10)
+        rrow.addWidget(section_label("تذكير الإيجار الشهري", "bell", T.WARNING))
         rrow.addWidget(QLabel("يوم الدفع"))
         self.rent_day = QSpinBox()
         self.rent_day.setRange(1, 31)
         self.rent_amt = QDoubleSpinBox()
         self.rent_amt.setRange(0, 100_000_000)
         self.rent_amt.setDecimals(2)
-        save_rent = btn("حفظ المعاد", "flat2")
+        save_rent = btn("حفظ المعاد", "flat2", icon_name="save")
         bind(save_rent, self.save_rent)
         rrow.addWidget(self.rent_day)
         rrow.addWidget(QLabel("المبلغ"))
         rrow.addWidget(self.rent_amt)
         rrow.addWidget(save_rent)
         rrow.addStretch()
-        add_ded = btn("💸 إضافة خصم يومي من الربح")
+        add_ded = btn("إضافة خصم يومي من الربح", "primary", icon_name="plus")
         bind(add_ded, self.add_daily_deduction)
         rrow.addWidget(add_ded)
         lay.addWidget(rent_card)
+
+        # Filter bar
         fbar = QHBoxLayout()
         self.period = QComboBox()
         for k, t in (("month", "هذا الشهر"), ("3months", "آخر 3 شهور"), ("all", "كل الفترات")):
             self.period.addItem(t, k)
         self.period.currentIndexChanged.connect(lambda *_: self.load())
-        purge = btn("🗑️ مسح مصاريف أقدم من 3 شهور", "danger")
+        purge = btn("مسح مصاريف أقدم من 3 شهور", "danger", icon_name="trash-2")
         bind(purge, self.purge)
-        fbar.addWidget(QLabel("عرض:"))
+        fbar.addWidget(QLabel("عرض الفترة:"))
         fbar.addWidget(self.period)
         fbar.addStretch()
         fbar.addWidget(purge)
         lay.addLayout(fbar)
+
+        # Expense history card
+        ecard = Card()
+        ev = QVBoxLayout(ecard)
+        ev.setContentsMargins(16, 14, 16, 14)
+        ev.setSpacing(8)
+        ev.addWidget(section_label("سجل المصروفات", "receipt-text", T.DANGER))
         self.table = make_table(["التصنيف", "المبلغ", "التاريخ", "ملاحظة", "سجّله"])
-        lay.addWidget(self.table, 1)
+        self.exp_empty = EmptyState("لا توجد مصروفات مسجلة في هذه الفترة", "wallet")
+        ev.addWidget(self.table, 1)
+        ev.addWidget(self.exp_empty)
         foot = QHBoxLayout()
         self.total = QLabel()
-        self.total.setStyleSheet("font-weight:bold;font-size:16px;")
-        rm = btn("حذف المحدد", "danger")
+        self.total.setStyleSheet(f"font-weight:bold;font-size:15px;color:{T.TEXT_PRIMARY};")
+        rm = btn("حذف المحدد", "danger", icon_name="trash-2")
         bind(rm, self.delete)
         foot.addWidget(self.total, 1)
         foot.addWidget(rm)
-        lay.addLayout(foot)
+        ev.addLayout(foot)
+        lay.addWidget(ecard, 1)
 
-        lay.addWidget(QLabel("<b>💸 سجل الخصومات اليومية من الربح (إيجار / كهرباء / جمعية ...)</b>"))
+        # Daily profit deductions card
+        dcard = Card()
+        dv = QVBoxLayout(dcard)
+        dv.setContentsMargins(16, 14, 16, 14)
+        dv.setSpacing(8)
+        dv.addWidget(section_label("سجل الخصومات اليومية من الربح (إيجار / كهرباء / جمعية ...)", "chart-line", T.ELECTRIC_PURPLE))
         self.ded_table = make_table(["التاريخ", "المبلغ المخصوم", "الغرض", "ملاحظة", "المدير"])
-        lay.addWidget(self.ded_table, 1)
+        self.ded_empty = EmptyState("لا توجد خصومات يومية مسجلة في هذه الفترة", "inbox")
+        dv.addWidget(self.ded_table, 1)
+        dv.addWidget(self.ded_empty)
         dfoot = QHBoxLayout()
         self.ded_total = QLabel()
-        self.ded_total.setStyleSheet("font-weight:bold;font-size:15px;color:#FF2E63;")
-        drm = btn("حذف الخصم المحدد", "danger")
+        self.ded_total.setStyleSheet(f"font-weight:bold;font-size:15px;color:{T.ELECTRIC_PURPLE};")
+        drm = btn("حذف الخصم المحدد", "danger", icon_name="trash-2")
         bind(drm, self.delete_deduction)
         dfoot.addWidget(self.ded_total, 1)
         dfoot.addWidget(drm)
-        lay.addLayout(dfoot)
+        dv.addLayout(dfoot)
+        lay.addWidget(dcard, 1)
 
     @safe
     def refresh(self):
@@ -258,10 +325,15 @@ class ExpensesPage(QWidget):
         ex = services.list_expenses(start=start, end=today if start else None)
         fill(self.table, [(e["category"], money(e["amount"]), e["date"].strftime("%Y-%m-%d"), e["note"], e["user"])
                           for e in ex], [e["id"] for e in ex])
+        self.table.setVisible(bool(ex))
+        self.exp_empty.setVisible(not ex)
         self.total.setText(f"إجمالي المصروفات: {money(sum(e['amount'] for e in ex))}")
+
         deds = services.list_daily_deductions(start=start, end=today if start else None)
         fill(self.ded_table, [(d["date"].strftime("%Y-%m-%d"), money(d["amount"]), d["purpose"], d["note"], d["user"])
                               for d in deds], [d["id"] for d in deds])
+        self.ded_table.setVisible(bool(deds))
+        self.ded_empty.setVisible(not deds)
         self.ded_total.setText(f"إجمالي الخصومات اليومية: {money(sum(d['amount'] for d in deds))}")
 
     @safe
@@ -309,45 +381,91 @@ class ReportsPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
-        lay = page_layout(self, "التقارير والأرباح")
-        bar = QHBoxLayout()
+        lay = page_layout(self, "التقارير والأرباح", "تحليل المبيعات والأرباح والمصروفات والديون")
+
+        ctrl = Card()
+        bar = QHBoxLayout(ctrl)
+        bar.setContentsMargins(16, 12, 16, 12)
+        bar.setSpacing(10)
         today = date.today()
         self.a = QDateEdit(_qdate(today.replace(day=1)))
         self.b = QDateEdit(_qdate(today))
         for d in (self.a, self.b):
             d.setCalendarPopup(True)
-        go = btn("عرض التقرير")
+        go = btn("عرض التقرير", "primary", icon_name="refresh-cw")
         bind(go, self.refresh)
-        wa_copy = btn("📋 نسخ تقرير النهاردة للواتساب", "flat2")
+        wa_copy = btn("نسخ تقرير النهاردة للواتساب", "flat2", icon_name="copy")
         bind(wa_copy, self.copy_daily_whatsapp)
-        debts_btn = btn("📒 ديون التجار", "flat2")
+        debts_btn = btn("ديون التجار", "flat2", icon_name="hand-coins")
         bind(debts_btn, self.open_debts)
         for w in (QLabel("من"), self.a, QLabel("إلى"), self.b, go):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(debts_btn)
         bar.addWidget(wa_copy)
-        lay.addLayout(bar)
-        row = QHBoxLayout()
-        row.setSpacing(14)
+        lay.addWidget(ctrl)
+
+        kpi_grid = QGridLayout()
+        kpi_grid.setSpacing(12)
         self.cards = {}
-        for k, t, c in (("sales", "إجمالي المبيعات", "#6C5CE7"), ("net_sales", "صافي المبيعات", "#0984E3"),
-                        ("cogs", "تكلفة البضاعة", "#636E72"), ("expenses", "المصروفات", "#FF2E63"),
-                        ("net_profit", "صافي الربح", "#00C896"), ("items_sold", "القطع المباعة", "#FF8A00")):
-            self.cards[k] = StatCard(t, c)
-            row.addWidget(self.cards[k])
-        lay.addLayout(row)
-        self.debts_lbl = QLabel()
-        self.debts_lbl.setStyleSheet("background:white;border-radius:12px;padding:10px 14px;font-weight:bold;")
-        lay.addWidget(self.debts_lbl)
+        specs = [
+            ("sales", "إجمالي المبيعات", T.PRIMARY_BLUE, "trending-up"),
+            ("net_sales", "صافي المبيعات", T.INFO, "chart-line"),
+            ("shipping", "الشحن", T.ELECTRIC_PURPLE, "truck"),
+            ("cogs", "تكلفة البضاعة", T.WARNING, "wallet"),
+            ("expenses", "المصروفات", T.DANGER, "wallet"),
+            ("net_profit", "صافي الربح", T.SUCCESS, "chart-pie"),
+            ("items_sold", "القطع المباعة", T.AMBER_GLOW, "package"),
+        ]
+        for i, (k, t, c, ic) in enumerate(specs):
+            self.cards[k] = StatCard(t, c, ic)
+            kpi_grid.addWidget(self.cards[k], i // 4, i % 4)
+        lay.addLayout(kpi_grid)
+
+        dcard = Card()
+        dl = QHBoxLayout(dcard)
+        dl.setContentsMargins(18, 12, 18, 12)
+        self.rec_lbl = QLabel()
+        self.rec_lbl.setStyleSheet(f"color:{T.INFO_DARK};font-weight:bold;font-size:14px;border:none;background:transparent;")
+        self.pay_lbl = QLabel()
+        self.pay_lbl.setStyleSheet(f"color:{T.DANGER_DARK};font-weight:bold;font-size:14px;border:none;background:transparent;")
+        dl.addWidget(self.rec_lbl)
+        dl.addSpacing(24)
+        dl.addWidget(self.pay_lbl)
+        dl.addStretch()
+        lay.addWidget(dcard)
+
+        # Charts row (real data only)
+        charts_row = QHBoxLayout()
+        charts_row.setSpacing(14)
+        ec_card = Card()
+        ecv = QVBoxLayout(ec_card)
+        ecv.setContentsMargins(16, 12, 16, 12)
+        ecv.addWidget(section_label("رسم بياني: المبيعات حسب الموظف", "chart-line", T.PRIMARY_BLUE))
+        self.emp_chart = BarChartWidget(T.NEON_BLUE, T.ELECTRIC_PURPLE)
+        ecv.addWidget(self.emp_chart)
+        charts_row.addWidget(ec_card)
+
+        cc_card = Card()
+        ccv = QVBoxLayout(cc_card)
+        ccv.setContentsMargins(16, 12, 16, 12)
+        ccv.addWidget(section_label("رسم بياني: المصروفات حسب التصنيف", "chart-pie", T.DANGER))
+        self.cat_chart = BarChartWidget(T.NEON_PINK, T.DANGER)
+        ccv.addWidget(self.cat_chart)
+        charts_row.addWidget(cc_card)
+        lay.addLayout(charts_row)
+
         tables = QHBoxLayout()
-        for attr, title, heads in (("emp", "المبيعات حسب الموظف", ["الموظف", "الفواتير", "المبيعات"]),
-                                   ("cat", "المصروفات حسب التصنيف", ["التصنيف", "المبلغ"]),
-                                   ("low", "⚠️ تنبيهات المخزون", ["الموديل", "اللون", "المقاس", "الكمية"])):
+        tables.setSpacing(14)
+        for attr, title, ic_name, col, heads in (
+            ("emp", "المبيعات حسب الموظف", "users", T.PRIMARY_BLUE, ["الموظف", "الفواتير", "المبيعات"]),
+            ("cat", "المصروفات حسب التصنيف", "wallet", T.DANGER, ["التصنيف", "المبلغ"]),
+            ("low", "تنبيهات المخزون", "triangle-alert", T.WARNING, ["الموديل", "اللون", "المقاس", "الكمية"]),
+        ):
             c = Card()
             v = QVBoxLayout(c)
             v.setContentsMargins(14, 14, 14, 14)
-            v.addWidget(QLabel(f"<b>{title}</b>"))
+            v.addWidget(section_label(title, ic_name, col))
             t = make_table(heads)
             setattr(self, attr, t)
             v.addWidget(t)
@@ -358,12 +476,13 @@ class ReportsPage(QWidget):
     def refresh(self):
         r = services.period_report(_pydate(self.a.date()), _pydate(self.b.date()))
         for k, c in self.cards.items():
-            c.set(str(r[k]) if k == "items_sold" else money(r[k]))
+            c.set(str(r[k]) if k == "items_sold" else money(r[k]),
+                  danger=(k == "net_profit" and r[k] < 0))
         debts = services.debts_summary()
-        self.debts_lbl.setText(
-            f"🟢 ليك عند العملاء (آجل): {money(debts['receivables'])}   &nbsp;|&nbsp;   "
-            f"🔴 عليك للتجار (ديون): {money(debts['payables'])}"
-        )
+        self.rec_lbl.setText(f"ليك عند العملاء (آجل): {money(debts['receivables'])}")
+        self.pay_lbl.setText(f"عليك للتجار (ديون): {money(debts['payables'])}")
+        self.emp_chart.set_data([(n, v[1], money(v[1])) for n, v in r["by_emp"]])
+        self.cat_chart.set_data([(n, v, money(v)) for n, v in r["by_cat"]])
         fill(self.emp, [(n, v[0], money(v[1])) for n, v in r["by_emp"]])
         fill(self.cat, [(n, money(v)) for n, v in r["by_cat"]])
         fill(self.low, [(x["name"], x["color"], x["size"], x["qty"]) for x in services.low_stock()])
@@ -383,18 +502,26 @@ class EmployeesPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
-        lay = page_layout(self, "الموظفون والحسابات")
+        lay = page_layout(self, "الموظفون والحسابات", "إدارة صلاحيات وحسابات المستخدمين")
         bar = QHBoxLayout()
-        for text, fn, kind in (("➕ إضافة موظف", self.add, "primary"), ("✏️ تعديل", self.edit, "flat2"),
-                               ("حذف", self.delete, "danger")):
-            b = btn(text, kind)
+        bar.setSpacing(10)
+        for text, ic, fn, kind in (
+            ("إضافة موظف", "plus", self.add, "primary"),
+            ("تعديل", "pencil", self.edit, "flat2"),
+            ("حذف", "trash-2", self.delete, "danger"),
+        ):
+            b = btn(text, kind, icon_name=ic)
             bind(b, fn)
             bar.addWidget(b)
         bar.addStretch()
         lay.addLayout(bar)
+        tcard = Card()
+        tv = QVBoxLayout(tcard)
+        tv.setContentsMargins(16, 14, 16, 14)
         self.table = make_table(["الاسم", "اسم المستخدم", "كلمة المرور", "الصلاحية"])
         self.table.doubleClicked.connect(lambda *_: self.edit())
-        lay.addWidget(self.table, 1)
+        tv.addWidget(self.table, 1)
+        lay.addWidget(tcard, 1)
 
     @safe
     def refresh(self):
@@ -423,16 +550,25 @@ class EmployeesPage(QWidget):
 class ActivityPage(QWidget):
     def __init__(self, user):
         super().__init__()
-        lay = page_layout(self, "سجل النشاط")
-        bar = QHBoxLayout()
+        lay = page_layout(self, "سجل النشاط", "مراقبة جميع العمليات والتعديلات داخل النظام")
+        ctrl = Card()
+        bar = QHBoxLayout(ctrl)
+        bar.setContentsMargins(16, 12, 16, 12)
         self.emp = QComboBox()
         self.emp.currentIndexChanged.connect(lambda *_: self.load())
-        bar.addWidget(QLabel("الموظف:"))
+        bar.addWidget(QLabel("تصفية حسب الموظف:"))
         bar.addWidget(self.emp)
         bar.addStretch()
-        lay.addLayout(bar)
+        lay.addWidget(ctrl)
+
+        tcard = Card()
+        tv = QVBoxLayout(tcard)
+        tv.setContentsMargins(16, 14, 16, 14)
         self.table = make_table(["التاريخ والوقت", "الموظف", "العملية"])
-        lay.addWidget(self.table, 1)
+        self.act_empty = EmptyState("لا توجد حركات مسجلة حالياً", "activity")
+        tv.addWidget(self.table, 1)
+        tv.addWidget(self.act_empty)
+        lay.addWidget(tcard, 1)
 
     @safe
     def refresh(self):
@@ -448,8 +584,10 @@ class ActivityPage(QWidget):
 
     @safe
     def load(self):
-        fill(self.table, [(dtstr(a["date"]), a["user"], a["action"])
-                          for a in services.list_activity(self.emp.currentData())])
+        rows = [(dtstr(a["date"]), a["user"], a["action"]) for a in services.list_activity(self.emp.currentData())]
+        fill(self.table, rows)
+        self.table.setVisible(bool(rows))
+        self.act_empty.setVisible(not rows)
 
 
 # ===================================================================== Settings
@@ -457,25 +595,122 @@ class SettingsPage(QWidget):
     def __init__(self, user, on_logo, on_restored):
         super().__init__()
         self.user, self.on_logo, self.on_restored = user, on_logo, on_restored
-        lay = page_layout(self, "الإعدادات والنسخ الاحتياطي")
+        lay = page_layout(self, "الإعدادات والنسخ الاحتياطي", "تخصيص الشعار وفيديو البداية والنسخ الاحتياطي وواتساب API")
+
         card = Card()
         v = QVBoxLayout(card)
-        v.setContentsMargins(20, 20, 20, 20)
+        v.setContentsMargins(20, 18, 20, 18)
         v.setSpacing(12)
-        for text, fn in (("🖼️ تغيير شعار المحل", self.logo), ("📊 تصدير كل البيانات إلى Excel", self.excel),
-                         ("💾 نسخة احتياطية كاملة لقاعدة البيانات", self.backup),
-                         ("♻️ استعادة نسخة احتياطية", self.restore)):
-            b = btn(text, "flat2")
+        v.addWidget(section_label("العلامة التجارية والنسخ الاحتياطي", "database", T.PRIMARY_BLUE))
+        for text, ic, fn in (
+            ("تغيير شعار المحل", "image", self.logo),
+            ("اختيار فيديو شاشة البداية (5 ثوانٍ)", "video", self.splash_video),
+            ("تصدير كل البيانات إلى Excel", "file-spreadsheet", self.excel),
+            ("نسخة احتياطية كاملة لقاعدة البيانات", "download", self.backup),
+            ("استعادة نسخة احتياطية", "upload", self.restore),
+        ):
+            b = btn(text, "flat2", icon_name=ic)
             b.setMinimumHeight(44)
             bind(b, fn)
             v.addWidget(b)
         v.addWidget(muted(f"مجلد النسخ التلقائية قبل الاستعادة: {BACKUPS}"))
         v.addWidget(muted(f"مجلد النسخ الاحتياطي التلقائي على الجهاز (عند الخروج/الإغلاق): {LOCAL_BACKUPS}"))
         lay.addWidget(card)
+
+        wa_card = Card()
+        wv = QVBoxLayout(wa_card)
+        wv.setContentsMargins(20, 18, 20, 18)
+        wv.setSpacing(10)
+        wv.addWidget(section_label("الإرسال التلقائي عبر واتساب (WhatsApp Cloud API)", "message-circle", T.SUCCESS))
+        wv.addWidget(muted("عند إدخال البيانات التالية يتم إرسال الفواتير ورسائل المتابعة تلقائياً بدون الضغط على Send:"))
+        wrow = QHBoxLayout()
+        wrow.setSpacing(10)
+        self.wa_phone_id = QLineEdit()
+        self.wa_phone_id.setPlaceholderText("Phone Number ID (من Meta)")
+        self.wa_token = QLineEdit()
+        self.wa_token.setEchoMode(QLineEdit.Password)
+        self.wa_token.setPlaceholderText("Access Token (من Meta)")
+        save_wa = btn("حفظ إعدادات واتساب", "primary", icon_name="save")
+        bind(save_wa, self.save_wa)
+        wrow.addWidget(self.wa_phone_id, 1)
+        wrow.addWidget(self.wa_token, 2)
+        wrow.addWidget(save_wa)
+        wv.addLayout(wrow)
+        lay.addWidget(wa_card)
+
+        gd_card = Card()
+        gv = QVBoxLayout(gd_card)
+        gv.setContentsMargins(20, 18, 20, 18)
+        gv.setSpacing(10)
+        gv.addWidget(section_label("النسخ الاحتياطي التلقائي على Google Drive", "upload", T.PRIMARY_BLUE))
+        self.gd_status = muted("")
+        gv.addWidget(self.gd_status)
+        grow = QHBoxLayout()
+        grow.setSpacing(10)
+        gd_dir_btn = btn("اختيار مجلد Google Drive للمزامنة", "flat2", icon_name="database")
+        gd_cred_btn = btn("ربط Google Drive API (credentials.json)", "flat2", icon_name="lock")
+        gd_now_btn = btn("رفع نسخة الآن", "primary", icon_name="upload")
+        bind(gd_dir_btn, self.pick_gdrive_dir)
+        bind(gd_cred_btn, self.pick_gdrive_creds)
+        bind(gd_now_btn, self.backup_gdrive_now)
+        grow.addWidget(gd_dir_btn)
+        grow.addWidget(gd_cred_btn)
+        grow.addWidget(gd_now_btn)
+        grow.addStretch()
+        gv.addLayout(grow)
+        lay.addWidget(gd_card)
         lay.addStretch()
 
+    @safe
     def refresh(self):
-        pass
+        self.wa_phone_id.setText(services.get_setting("wa_phone_id", "") or "")
+        self.wa_token.setText(services.get_setting("wa_token", "") or "")
+        email = services.get_setting("gdrive_email", services.DEFAULT_GDRIVE_EMAIL) or services.DEFAULT_GDRIVE_EMAIL
+        gdir = services.get_gdrive_sync_dir()
+        has_api = services.GDRIVE_CREDS_PATH.exists()
+        if has_api:
+            self.gd_status.setText(f"الحساب: {email} — متصل عبر Google Drive API (يرفع تلقائياً عند الخروج/الإغلاق).")
+        elif gdir:
+            self.gd_status.setText(f"الحساب: {email} — مجلد المزامنة: {gdir} (يرفع تلقائياً عند الخروج/الإغلاق).")
+        else:
+            self.gd_status.setText(
+                f"الحساب المستهدف: {email} — اختر مجلد Google Drive for Desktop أو اربط credentials.json للتفعيل التلقائي."
+            )
+
+    @safe
+    def pick_gdrive_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "اختر مجلد Google Drive للمزامنة")
+        if d:
+            services.set_setting("gdrive_dir", d)
+            services.set_setting("gdrive_email", services.DEFAULT_GDRIVE_EMAIL)
+            self.refresh()
+            info(self, "تم حفظ مجلد Google Drive — سيتم رفع النسخة الاحتياطية إليه تلقائياً عند الخروج أو إغلاق البرنامج")
+
+    @safe
+    def pick_gdrive_creds(self):
+        p, _ = QFileDialog.getOpenFileName(self, "اختر ملف credentials.json", "", "JSON (*.json)")
+        if p:
+            services.set_gdrive_credentials(p)
+            self.refresh()
+            info(self, "تم حفظ credentials.json — سيتم ربط الحساب ورفع النسخ تلقائياً عند الخروج/الإغلاق")
+
+    @safe
+    def backup_gdrive_now(self):
+        dst = services.BACKUPS / f"manual_{date.today()}.db"
+        services.backup_db(dst)
+        res = services.upload_backup_to_gdrive(dst)
+        if res == "api":
+            info(self, "تم رفع النسخة الاحتياطية إلى Google Drive بنجاح!")
+        elif res:
+            info(self, f"تم حفظ النسخة داخل مجلد Google Drive للمزامنة:\n{res}")
+        else:
+            info(self, "لم يتم ربط Google Drive بعد — اختر مجلد المزامنة أو أضف credentials.json أولاً.", "تنبيه")
+
+    @safe
+    def save_wa(self):
+        services.set_setting("wa_phone_id", self.wa_phone_id.text().strip())
+        services.set_setting("wa_token", self.wa_token.text().strip())
+        info(self, "تم حفظ إعدادات الواتساب التلقائي بنجاح")
 
     @safe
     def logo(self):
@@ -483,6 +718,14 @@ class SettingsPage(QWidget):
         if p:
             services.set_logo(p)
             self.on_logo()
+
+    @safe
+    def splash_video(self):
+        p, _ = QFileDialog.getOpenFileName(self, "اختر فيديو شاشة البداية", "",
+                                           "Videos (*.mp4 *.mov *.webm *.avi *.mkv)")
+        if p:
+            services.set_splash_video(p)
+            info(self, "تم حفظ فيديو شاشة البداية بنجاح — سيظهر عند تشغيل البرنامج لمدة 5 ثوانٍ")
 
     @safe
     def excel(self):
