@@ -1,6 +1,5 @@
 """5-second Loading / Splash screen supporting motion-graphics video."""
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
