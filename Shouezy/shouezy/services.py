@@ -1050,12 +1050,30 @@ GDRIVE_CREDS_PATH = DATA / "gdrive_credentials.json"
 GDRIVE_TOKEN_PATH = DATA / "gdrive_token.json"
 
 
+def _is_dir_writable(path):
+    """Verify a directory exists and accepts new files (handles virtual drives like G:)."""
+    p = Path(path)
+    if not p.exists() or not p.is_dir():
+        return False
+    probe = p / f".shouezy_probe_{uuid.uuid4().hex[:8]}"
+    try:
+        probe.write_bytes(b"ok")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        try:
+            probe.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 def get_gdrive_sync_dir():
     """Return configured or auto-detected Google Drive for Desktop sync folder."""
     custom = (get_setting("gdrive_dir") or "").strip()
     if custom:
         p = Path(custom)
-        if p.exists():
+        if p.exists() and p.is_dir():
             return p
     home = Path.home()
     candidates = [home / "Google Drive", home / "My Drive"] + [
@@ -1064,9 +1082,39 @@ def get_gdrive_sync_dir():
         Path(f"{d}:/Google Drive") for d in string.ascii_uppercase
     ]
     for c in candidates:
-        if c.exists():
+        if c.exists() and c.is_dir():
             return c / "Shouezy_Backups"
     return None
+
+
+def needs_gdrive_setup():
+    """Return True when this device has no valid writable Google Drive backup folder or API credentials."""
+    if GDRIVE_CREDS_PATH.exists():
+        return False
+    custom = (get_setting("gdrive_dir") or "").strip()
+    if not custom:
+        return True
+    return not _is_dir_writable(custom)
+
+
+def set_gdrive_sync_dir(path):
+    """Validate and persist the Google Drive backup folder for this device."""
+    raw = (path or "").strip()
+    if not raw:
+        raise ServiceError("اختر مجلد Google Drive أولاً")
+    p = Path(raw)
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ServiceError(f"تعذر إنشاء أو فتح المجلد:\n{p}\n{e}")
+    if not _is_dir_writable(p):
+        raise ServiceError(
+            f"المجلد غير قابل للكتابة:\n{p}\n"
+            "تأكد من تشغيل Google Drive for Desktop وتسجيل الدخول، أو اختر مجلداً آخر."
+        )
+    set_setting("gdrive_dir", str(p))
+    set_setting("gdrive_email", DEFAULT_GDRIVE_EMAIL)
+    return str(p)
 
 
 def set_gdrive_credentials(src):
@@ -1077,7 +1125,36 @@ def set_gdrive_credentials(src):
     return str(GDRIVE_CREDS_PATH)
 
 
-def upload_backup_to_gdrive(db_file, keep=20):
+def _safe_copy_to_drive(src_file, dst_file):
+    """Copy a SQLite backup safely to normal or virtual drives (avoids Errno 22 from shutil.copyfile)."""
+    src_file = Path(src_file)
+    dst_file = Path(dst_file)
+    dst_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst_file.with_suffix(dst_file.suffix + ".tmp")
+    data = src_file.read_bytes()
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+        os.replace(tmp, dst_file)
+        return
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+    # Fallback: write directly via SQLite backup API or raw bytes
+    try:
+        with open(dst_file, "wb") as f:
+            f.write(data)
+            f.flush()
+        return
+    except OSError:
+        pass
+    shutil.copy2(src_file, dst_file)
+
+
+def upload_backup_to_gdrive(db_file, keep=20, raise_on_error=False):
     """Upload backup to Google Drive via API (if configured) or copy to Drive sync folder."""
     db_file = Path(db_file)
     if not db_file.exists():
@@ -1116,8 +1193,10 @@ def upload_backup_to_gdrive(db_file, keep=20):
             media = MediaFileUpload(str(db_file), mimetype="application/x-sqlite3", resumable=False)
             svc.files().create(body=fmeta, media_body=media, fields="id").execute()
             return "api"
-        except Exception:
+        except Exception as e:
             logging.exception("Google Drive API backup upload failed")
+            if raise_on_error:
+                raise ServiceError(f"فشل رفع النسخة عبر Google Drive API:\n{e}")
 
     # 2) Google Drive for Desktop sync folder fallback
     gdir = get_gdrive_sync_dir()
@@ -1125,13 +1204,18 @@ def upload_backup_to_gdrive(db_file, keep=20):
         try:
             gdir.mkdir(parents=True, exist_ok=True)
             dst = gdir / db_file.name
-            shutil.copyfile(db_file, dst)
+            _safe_copy_to_drive(db_file, dst)
             old = sorted(gdir.glob("auto_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
             for p in old[keep:]:
                 p.unlink(missing_ok=True)
             return str(dst)
-        except Exception:
+        except Exception as e:
             logging.exception("Google Drive sync folder backup failed")
+            if raise_on_error:
+                raise ServiceError(
+                    f"تعذر حفظ النسخة في مجلد Google Drive:\n{gdir}\nالسبب: {e}\n"
+                    "تأكد من تشغيل Google Drive for Desktop أو اختر مجلداً آخر."
+                )
     return None
 
 

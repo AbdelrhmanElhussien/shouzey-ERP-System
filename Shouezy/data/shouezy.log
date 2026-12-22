@@ -343,3 +343,12 @@ Traceback (most recent call last):
     with open(dst, 'wb') as fdst:
          ~~~~^^^^^^^^^^^
 OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261221_203815.db'
+ERROR:root:Google Drive sync folder backup failed
+Traceback (most recent call last):
+  File "c:\Users\abdel\Downloads\Shouezy\Shouezy\shouezy\services.py", line 1128, in upload_backup_to_gdrive
+    def _safe_copy_to_drive(src_file, dst_file):
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\shutil.py", line 315, in copyfile
+    with open(dst, 'wb') as fdst:
+         ~~~~^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: 'G:\\My Drive\\Backups\\auto_20261222_024754.db'

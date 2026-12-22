@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import QDialog
 
 from .. import services
-from .dialogs import ChangePasswordDialog
+from .dialogs import ChangePasswordDialog, GoogleDriveSetupDialog
 from .login import LoginWindow
 from .main_window import MainWindow
 from .splash import SplashWindow
@@ -14,6 +14,7 @@ class Controller:
         self.splash = None
         self.login = None
         self.win = None
+        self._gdrive_prompted = False
 
     def start(self):
         services.clear_session()
@@ -38,6 +39,9 @@ class Controller:
                     self.show_login()
                 return
             user = services.get_user(user.id)
+        if not self._gdrive_prompted and services.needs_gdrive_setup():
+            self._gdrive_prompted = True
+            GoogleDriveSetupDialog().exec()
         self.win = MainWindow(user)
         self.win.logout_requested.connect(self.logout)
         apply_app_icon()

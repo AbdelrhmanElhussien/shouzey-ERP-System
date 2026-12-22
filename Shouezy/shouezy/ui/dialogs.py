@@ -489,3 +489,54 @@ class FollowUpDialog(QDialog):
     def skip_one(self, iid):
         services.mark_followup_sent(self.user.id, iid)
         self.load()
+
+
+class GoogleDriveSetupDialog(QDialog):
+    """First-run / new-device prompt to pick the Google Drive backup folder."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("إعداد مجلد Google Drive للنسخ الاحتياطي")
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 22, 22, 22)
+        lay.setSpacing(12)
+
+        desc = QLabel(
+            "لتفعيل النسخ الاحتياطي التلقائي على هذا الجهاز، "
+            "اختر مجلد <b>Google Drive</b> الذي سيتم حفظ النسخ الاحتياطية بداخله عند الخروج أو إغلاق البرنامج."
+        )
+        desc.setWordWrap(True)
+        lay.addWidget(desc)
+
+        detected = services.get_gdrive_sync_dir()
+        initial = str(detected) if detected else ""
+        if detected:
+            lay.addWidget(muted(f"تم اكتشاف مجلد Drive تلقائياً: {detected}"))
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.path_edit = QLineEdit(initial)
+        self.path_edit.setPlaceholderText("مثال: G:\\My Drive\\Shouezy_Backups")
+        pick_btn = btn("اختيار المجلد", "flat2", icon_name="database")
+        bind(pick_btn, self.pick)
+        row.addWidget(self.path_edit, 1)
+        row.addWidget(pick_btn)
+        lay.addLayout(row)
+
+        lay.addWidget(muted("يمكنك تغيير هذا المجلد لاحقاً في أي وقت من صفحة الإعدادات."))
+
+        lay.addLayout(button_row(self, "حفظ وتفعيل", cancel_text="تخطي حالياً", ok_icon="save"))
+
+    def pick(self):
+        d = QFileDialog.getExistingDirectory(self, "اختر مجلد Google Drive للنسخ الاحتياطي")
+        if d:
+            self.path_edit.setText(d)
+
+    def accept(self):
+        try:
+            services.set_gdrive_sync_dir(self.path_edit.text())
+        except ServiceError as e:
+            warn(self, str(e))
+            return
+        super().accept()

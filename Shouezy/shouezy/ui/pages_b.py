@@ -681,10 +681,9 @@ class SettingsPage(QWidget):
     def pick_gdrive_dir(self):
         d = QFileDialog.getExistingDirectory(self, "اختر مجلد Google Drive للمزامنة")
         if d:
-            services.set_setting("gdrive_dir", d)
-            services.set_setting("gdrive_email", services.DEFAULT_GDRIVE_EMAIL)
+            saved = services.set_gdrive_sync_dir(d)
             self.refresh()
-            info(self, "تم حفظ مجلد Google Drive — سيتم رفع النسخة الاحتياطية إليه تلقائياً عند الخروج أو إغلاق البرنامج")
+            info(self, f"تم حفظ مجلد Google Drive بنجاح:\n{saved}\nسيتم رفع النسخة الاحتياطية إليه تلقائياً عند الخروج أو إغلاق البرنامج")
 
     @safe
     def pick_gdrive_creds(self):
@@ -698,7 +697,7 @@ class SettingsPage(QWidget):
     def backup_gdrive_now(self):
         dst = services.BACKUPS / f"manual_{date.today()}.db"
         services.backup_db(dst)
-        res = services.upload_backup_to_gdrive(dst)
+        res = services.upload_backup_to_gdrive(dst, raise_on_error=True)
         if res == "api":
             info(self, "تم رفع النسخة الاحتياطية إلى Google Drive بنجاح!")
         elif res:
