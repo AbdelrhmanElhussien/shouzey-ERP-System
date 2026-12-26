@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda *_, f=fn: f())
             v.addWidget(b)
 
-        copy_lbl = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+        copy_lbl = QLabel("MADE BY\n👨🏾‍💻ABDELRHMAN ELHUSSIEN 2027")
         copy_lbl.setAlignment(Qt.AlignCenter)
         copy_lbl.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:11px;margin-top:4px;border:none;background:transparent;")
         v.addWidget(copy_lbl)

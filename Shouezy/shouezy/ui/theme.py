@@ -16,8 +16,8 @@ NEON_PURPLE = DEEP_PURPLE
 DEEP_INDIGO = DARK_NAVY
 
 # ------------------------------------------------------------- Background Colors
-BG_MAIN = "#F1F6FC"
-BG_SECONDARY = "#F7F9FF"
+BG_MAIN = "#F3F4F6"
+BG_SECONDARY = "#ECEEF2"
 BG_CARD = "#FFFFFF"
 BG_SIDEBAR = "#14243A"
 BG_SIDEBAR_SURFACE = "#1C314D"

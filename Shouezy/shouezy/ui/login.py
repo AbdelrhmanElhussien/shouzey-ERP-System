@@ -86,7 +86,7 @@ class LoginWindow(QWidget):
         v.addWidget(self.err)
         v.addWidget(go)
 
-        foot = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+        foot = QLabel("MADE BY\n👨🏾‍💻ABDELRHMAN ELHUSSIEN 2027")
         foot.setAlignment(Qt.AlignCenter)
         foot.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:11px;margin-top:8px;border:none;background:transparent;")
         v.addWidget(foot)

@@ -2,9 +2,10 @@
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSpinBox, QTableWidget, QVBoxLayout)
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QScrollArea, QSpinBox, QTableWidget,
+                               QVBoxLayout, QWidget)
 
 from .. import services
 from ..config import COLORS, ROLE_ADMIN, ROLE_EMP, ROLE_LABELS, SIZES
@@ -32,7 +33,7 @@ class StockGrid(QTableWidget):
                 self.spins[(color, size)] = sp
             self.setRowHeight(r, 40)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.setMinimumHeight(410)
+        self.setMinimumHeight(min(480, max(320, 44 + len(COLORS) * 40)))
 
     def values(self):
         return {k: s.value() for k, s in self.spins.items() if s.value() > 0}
@@ -44,10 +45,34 @@ class ProductDialog(QDialog):
         self.user, self.product, self.image = user, product, None
         admin = user.role == ROLE_ADMIN
         self.setWindowTitle("تعديل الموديل" if product else "إضافة موديل جديد")
-        self.setMinimumWidth(720 if not product else 440)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 20, 20, 20)
+
+        # Scale dialog to fit the current screen comfortably
+        screen = QGuiApplication.primaryScreen()
+        if screen:
+            avail = screen.availableGeometry()
+            target_w = min(900 if not product else 520, int(avail.width() * 0.90))
+            target_h = min(760 if not product else 460, int(avail.height() * 0.88))
+            self.resize(target_w, target_h)
+            self.setMaximumSize(int(avail.width() * 0.96), int(avail.height() * 0.94))
+        else:
+            self.resize(800 if not product else 460, 680 if not product else 420)
+        self.setMinimumWidth(420)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setSpacing(12)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        content = QWidget()
+        content.setStyleSheet("background:transparent;")
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(4, 4, 8, 4)
         lay.setSpacing(12)
+
         form = QFormLayout()
         self.name = QLineEdit(product.name if product else "")
         self.buy, self.sell = QDoubleSpinBox(), QDoubleSpinBox()
@@ -77,7 +102,10 @@ class ProductDialog(QDialog):
             lay.addWidget(muted("الكميات المتاحة لكل لون ومقاس (اتركها 0 للألوان غير المتوفرة)"))
             self.grid = StockGrid()
             lay.addWidget(self.grid)
-        lay.addLayout(button_row(self))
+        lay.addStretch()
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
+        outer.addLayout(button_row(self))
 
     def pick(self):
         path, _ = QFileDialog.getOpenFileName(self, "اختر صورة المنتج", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)")

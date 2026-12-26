@@ -75,7 +75,7 @@ class SplashWindow(QWidget):
             )
             v.addWidget(logo)
             v.addWidget(sub)
-            cp = QLabel("© 2026👨🏾‍💻DOKAN BARMAGA")
+            cp = QLabel("MADE BY\n👨🏾‍💻ABDELRHMAN ELHUSSIEN 2027")
             cp.setAlignment(Qt.AlignCenter)
             cp.setStyleSheet(f"color:{T.TEXT_MUTED};font-size:12px;margin-top:8px;border:none;background:transparent;")
             v.addWidget(cp)
