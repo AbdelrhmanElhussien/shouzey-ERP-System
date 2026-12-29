@@ -1,6 +1,6 @@
 
 #define MyAppName "Shouezy"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.2"
 #define MyAppPublisher "Shouezy"
 
 [Setup]
@@ -31,7 +31,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "Shouezy\dist_v101\Shouezy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Application files - exclude database to preserve existing customer data
+Source: "Shouezy\dist_v102\Shouezy\*"; DestDir: "{app}"; Excludes: "data\shouezy.db,data\backups\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; Install database only if it does not already exist
+Source: "Shouezy\data\shouezy.db"; DestDir: "{app}\data"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\Shouezy"; Filename: "{app}\Shouezy.exe"
@@ -39,4 +43,3 @@ Name: "{autodesktop}\Shouezy"; Filename: "{app}\Shouezy.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Shouezy.exe"; Description: "Launch Shouezy"; Flags: postinstall nowait skipifsilent
-
