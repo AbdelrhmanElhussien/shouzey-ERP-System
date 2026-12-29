@@ -14,3 +14,10 @@ dist/
 
 *.spec
 
+# PyInstaller
+Shouezy/build/
+Shouezy/dist/
+Shouezy/dist_*/
+
+# Installer releases
+release/*.exe

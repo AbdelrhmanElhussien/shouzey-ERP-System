@@ -4,8 +4,8 @@ import logging
 import os
 from urllib.parse import quote
 
-from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QElapsedTimer, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -178,6 +178,86 @@ class StatusBadge(QLabel):
             f"background:{bg};color:{fg};border-radius:10px;padding:3px 10px;"
             f"font-size:12px;font-weight:bold;"
         )
+
+
+class LoaderWidget(QWidget):
+    """Smooth native QPainter recreation of the provided Lottie circular arc loader."""
+
+    _LAYERS = (
+        # (opacity, mid_end_pct)
+        (1.00, 29.9),
+        (0.35, 19.9),
+        (0.35, 9.9),
+        (0.35, 0.0),
+    )
+
+    def __init__(self, size=96, color="#0857A0", parent=None):
+        super().__init__(parent)
+        self._size = size
+        self._color = QColor(color)
+        self._t = 0.0  # normalized [0, 1) over 2.0s loop
+        self._elapsed = QElapsedTimer()
+        self.setFixedSize(size, size)
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._advance)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._elapsed.start()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _advance(self):
+        # Wall-clock driven (2.002s loop = 60 frames @ 29.97fps) so speed is consistent on slow/fast PCs
+        self._t = (self._elapsed.elapsed() % 2002) / 2002.0
+        self.update()
+
+    @staticmethod
+    def _ease_in_out(x):
+        # Smooth cubic ease approximating Lottie (0.667, 1) / (0.333, 0)
+        return x * x * (3.0 - 2.0 * x)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        s = min(self.width(), self.height())
+        scale = s / 124.0
+        stroke_w = 25.0 * scale
+        dia = 89.152 * scale
+        half = dia / 2.0
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        rect_x, rect_y = cx - half, cy - half
+
+        # Rotation & trim offset both sweep 0 -> 360 deg over [0, 1)
+        rot_deg = self._ease_in_out(self._t) * 360.0
+        offset_deg = self._ease_in_out(self._t) * 360.0
+
+        # Trim path phase: 0 -> 0.5 expands, 0.5 -> 1.0 contracts
+        if self._t <= 0.5:
+            k = self._ease_in_out(self._t / 0.5)
+        else:
+            k = self._ease_in_out((1.0 - self._t) / 0.5)
+
+        start_pct = 50.1 + (70.1 - 50.1) * k
+        for opacity, mid_end in self._LAYERS:
+            end_pct = 49.9 + (mid_end - 49.9) * k
+            span_pct = start_pct - end_pct
+            span_deg = -(span_pct / 100.0) * 360.0
+            start_deg = 90.0 - rot_deg - offset_deg - (end_pct / 100.0) * 360.0
+
+            c = QColor(self._color)
+            c.setAlphaF(opacity)
+            pen = QPen(c, stroke_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(int(rect_x), int(rect_y), int(dia), int(dia),
+                      int(start_deg * 16), int(span_deg * 16))
+        p.end()
 
 
 class EmptyState(QWidget):

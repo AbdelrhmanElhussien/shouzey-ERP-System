@@ -36,10 +36,11 @@ class MainWindow(QMainWindow):
         admin = user.role == ROLE_ADMIN
         dash = Dashboard(user)
         dash.data_reset.connect(self.on_data_reset)
+        inv_page = InventoryPage(user)
         defs = [
             ("layout-dashboard", "لوحة التحكم", dash, False),
             ("shopping-cart", "نقطة البيع", POSPage(user), False),
-            ("package", "المخزون", InventoryPage(user), False),
+            ("package", "المخزون", inv_page, False),
             ("receipt-text", "الفواتير والمرتجعات", SalesPage(user), False),
             ("wallet", "المصروفات", ExpensesPage(user), True),
             ("hand-coins", "ديون التجار", MerchantDebtsPage(user), True),
@@ -74,6 +75,8 @@ class MainWindow(QMainWindow):
         self.nav_layout.addStretch()
         self.pages[0][0].setChecked(True)
         self.go(0)
+        # Preload inventory once in the background when entering the app
+        inv_page.preload()
 
     def build_sidebar(self):
         side = QWidget()
@@ -191,7 +194,10 @@ class MainWindow(QMainWindow):
             if hasattr(w, "iid"):
                 w.iid = None
             if hasattr(w, "refresh"):
-                w.refresh()
+                if isinstance(w, InventoryPage):
+                    w.refresh(force=True)
+                else:
+                    w.refresh()
 
     def go(self, idx):
         self.stack.setCurrentIndex(idx)
