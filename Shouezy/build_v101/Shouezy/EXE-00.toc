@@ -70,7 +70,11 @@
  [],
  False,
  False,
+<<<<<<<< HEAD:Shouezy/build_v101/Shouezy/EXE-00.toc
  1798331334,
+========
+ 1798563697,
+>>>>>>>> 431e8d585da20384957d704889fe3328ff53ae39:Shouezy/build/Shouezy/EXE-00.toc
  [('runw.exe',
    'C:\\Users\\abdel\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\bootloader\\Windows-64bit-intel\\runw.exe',
    'EXECUTABLE')],
