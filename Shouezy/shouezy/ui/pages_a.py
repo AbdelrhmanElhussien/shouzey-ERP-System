@@ -1,19 +1,19 @@
 """Dashboard, Inventory and POS pages — Modern Light Neon."""
 from datetime import date, datetime
 
-from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QLocale, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QCalendarWidget, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView, QListWidget,
-                               QListWidgetItem, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+                               QListWidgetItem, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import services
 from ..config import COLOR_HEX, COLORS, LOW_STOCK, LOYALTY_DISCOUNT_PCT, PAYMENTS, ROLE_ADMIN, SIZES
 from . import theme as T
 from .dialogs import DailyDeductionDialog, FollowUpDialog, InvoiceDialog, ProductDialog, StockDialog
 from .icons import get_icon, icon_pixmap
-from .widgets import (Card, EmptyState, NotificationCard, StatCard, ask, bind, btn, fill, icon_btn, info, make_table,
-                      money, muted, pixmap_for, safe, search_input, section_label, title_label)
+from .widgets import (Card, EmptyState, LoaderWidget, NotificationCard, StatCard, ask, bind, btn, fill, icon_btn,
+                      info, make_table, money, muted, pixmap_for, safe, search_input, section_label, title_label)
 
 
 def page_layout(page, title, subtitle=None):
@@ -427,43 +427,199 @@ class ProductCard(Card):
             self.refresh_cb()
 
 
+class _InventoryWorker(QThread):
+    loaded = Signal(list)
+    failed = Signal(str)
+
+    def run(self):
+        try:
+            self.loaded.emit(services.list_products(""))
+        except Exception as e:
+            self.failed.emit(str(e))
+
+
 class InventoryPage(QWidget):
     def __init__(self, user):
         super().__init__()
         self.user = user
+        self._loaded = False
+        self._loading = False
+        self._building = False
+        self._shown_loader_once = False
+        self._min_loader_ms = 0
+        self._load_timer = QElapsedTimer()
+        self._pending_prods = []
+        self._build_idx = 0
+        self._build_body = None
+        self._build_layout = None
+        self._build_gen = 0
+        self._worker = None
+        self._cards = []
+        self._empty_widget = None
         lay = page_layout(self, "المخزون", "إدارة الموديلات والألوان والمقاسات والكميات المتاحة")
         bar = QHBoxLayout()
         bar.setSpacing(12)
         self.search = search_input("ابحث باسم الموديل...")
-        self.search.textChanged.connect(lambda *_: self.refresh())
+        self.search.textChanged.connect(lambda *_: self._apply_filter())
         bar.addWidget(self.search, 1)
+        reload_btn = btn("تحديث", "flat2", icon_name="refresh-cw")
+        bind(reload_btn, lambda: self.refresh(force=True))
+        bar.addWidget(reload_btn)
         if user.role == ROLE_ADMIN:
             add = btn("إضافة موديل جديد", "primary", icon_name="plus")
             bind(add, self.add)
             bar.addWidget(add)
         lay.addLayout(bar)
+
+        self._view_stack = QStackedWidget()
+        # Index 0: Loading animation view (matches provided Lottie loader)
+        loading_view = QWidget()
+        lv = QVBoxLayout(loading_view)
+        lv.setAlignment(Qt.AlignCenter)
+        lv.setSpacing(16)
+        self.loader = LoaderWidget(96, "#0857A0")
+        loading_lbl = QLabel("جاري تحميل بيانات المخزون...")
+        loading_lbl.setAlignment(Qt.AlignCenter)
+        loading_lbl.setStyleSheet(f"font-size:15px;font-weight:600;color:{T.TEXT_SECONDARY};")
+        lv.addWidget(self.loader, 0, Qt.AlignCenter)
+        lv.addWidget(loading_lbl, 0, Qt.AlignCenter)
+        self._view_stack.addWidget(loading_view)
+
+        # Index 1: Loaded inventory cards scroll area
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        lay.addWidget(self.scroll, 1)
+        self._view_stack.addWidget(self.scroll)
+        lay.addWidget(self._view_stack, 1)
 
     def add(self):
         if ProductDialog(self.user, None, self).exec():
-            self.refresh()
+            self.refresh(force=True)
 
-    @safe
-    def refresh(self):
-        body = QWidget()
-        body.setObjectName("page")
-        v = QVBoxLayout(body)
-        v.setContentsMargins(0, 0, 4, 0)
-        v.setSpacing(14)
-        prods = services.list_products(self.search.text())
-        for p in prods:
-            v.addWidget(ProductCard(p, self.user, self.refresh))
-        if not prods:
-            v.addWidget(EmptyState("لا توجد موديلات مطابقة حالياً — أضف أول موديل من الزر بالأعلى", "package"))
-        v.addStretch()
-        self.scroll.setWidget(body)
+    def preload(self):
+        """Fetch inventory once in the background at app launch (keeps first-visit loader)."""
+        if self._loaded or self._loading:
+            return
+        self._loading = True
+        self._worker = _InventoryWorker(self)
+        self._worker.loaded.connect(self._on_preloaded)
+        self._worker.failed.connect(self._on_failed)
+        self._worker.start()
+
+    def _on_preloaded(self, prods):
+        self._loading = False
+        self._start_card_build(prods)
+
+    def refresh(self, force=False):
+        """Load inventory once per session (cached); hardware-adaptive loader while loading/building."""
+        if force:
+            self._build_gen += 1
+            self._loading = True
+            self._building = False
+            self._min_loader_ms = 300
+            self._load_timer.start()
+            self._view_stack.setCurrentIndex(0)
+            self._worker = _InventoryWorker(self)
+            self._worker.loaded.connect(self._on_loaded)
+            self._worker.failed.connect(self._on_failed)
+            self._worker.start()
+            return
+
+        if not self._shown_loader_once:
+            self._shown_loader_once = True
+            self._min_loader_ms = 450
+            self._load_timer.start()
+            self._view_stack.setCurrentIndex(0)
+            if not self._loaded and not self._loading and not self._building:
+                self._loading = True
+                self._worker = _InventoryWorker(self)
+                self._worker.loaded.connect(self._on_loaded)
+                self._worker.failed.connect(self._on_failed)
+                self._worker.start()
+            elif self._loaded and not self._building:
+                self._schedule_reveal()
+            return
+
+        if self._loading or self._building:
+            self._view_stack.setCurrentIndex(0)
+            return
+        if self._loaded:
+            self._view_stack.setCurrentIndex(1)
+            self._apply_filter()
+
+    def _schedule_reveal(self):
+        if not self._shown_loader_once:
+            return
+        elapsed = self._load_timer.elapsed() if self._load_timer.isValid() else self._min_loader_ms
+        remaining = max(0, self._min_loader_ms - elapsed)
+        if remaining > 0:
+            QTimer.singleShot(remaining, self._finish_reveal)
+        else:
+            self._finish_reveal()
+
+    def _finish_reveal(self):
+        if self._loaded and not self._loading and not self._building:
+            self._apply_filter()
+            self._view_stack.setCurrentIndex(1)
+
+    def _start_card_build(self, prods):
+        """Build ProductCards incrementally in small batches so weak PCs stay responsive."""
+        self._build_gen += 1
+        gen = self._build_gen
+        self._building = True
+        self._loaded = False
+        self._pending_prods = list(prods)
+        self._build_idx = 0
+        self._cards = []
+        self._build_body = QWidget()
+        self._build_body.setObjectName("page")
+        self._build_layout = QVBoxLayout(self._build_body)
+        self._build_layout.setContentsMargins(0, 0, 4, 0)
+        self._build_layout.setSpacing(14)
+        QTimer.singleShot(0, lambda: self._build_next_batch(gen))
+
+    def _build_next_batch(self, gen, batch_size=6):
+        if gen != self._build_gen:
+            return
+        reload_cb = lambda: self.refresh(force=True)
+        end = min(len(self._pending_prods), self._build_idx + batch_size)
+        for p in self._pending_prods[self._build_idx:end]:
+            card = ProductCard(p, self.user, reload_cb)
+            self._cards.append(card)
+            self._build_layout.addWidget(card)
+        self._build_idx = end
+        if self._build_idx < len(self._pending_prods):
+            QTimer.singleShot(0, lambda: self._build_next_batch(gen))
+            return
+        self._empty_widget = EmptyState("لا توجد موديلات مطابقة حالياً — أضف أول موديل من الزر بالأعلى", "package")
+        self._build_layout.addWidget(self._empty_widget)
+        self._build_layout.addStretch()
+        self.scroll.setWidget(self._build_body)
+        self._pending_prods = []
+        self._building = False
+        self._loaded = True
+        self._apply_filter()
+        self._schedule_reveal()
+
+    def _on_loaded(self, prods):
+        self._loading = False
+        self._start_card_build(prods)
+
+    def _on_failed(self, msg):
+        self._loading = False
+        self._view_stack.setCurrentIndex(1)
+        from .widgets import warn
+        warn(self, f"تعذر تحميل بيانات المخزون:\n{msg}", "خطأ")
+
+    def _apply_filter(self):
+        q = self.search.text().strip().lower()
+        visible = 0
+        for card in self._cards:
+            show = (not q) or (q in (card.p.name or "").lower())
+            card.setVisible(show)
+            if show:
+                visible += 1
+        if self._empty_widget is not None:
+            self._empty_widget.setVisible(visible == 0)
 
 
 # ===================================================================== POS
